@@ -300,6 +300,7 @@ struct FoldersView: View {
 	@EnvironmentObject private var appState: AppState
 
 	@State private var addFolder: AddFolder? = nil
+	@State private var localNavigationPath: [Route] = []
 
 	var body: some View {
 		FoldersList(
@@ -309,7 +310,7 @@ struct FoldersView: View {
 			}
 		)
 		.navigationTitle("Folders")
-		.compatNavigationDestination(for: Route.self, path: $foldersTabRouteManager.route) { r in
+		.compatNavigationDestination(for: Route.self, path: $localNavigationPath) { r in
 			RouteView(route: r)
 		}
 		.sheet(item: $addFolder) { addFolder in

@@ -48,8 +48,8 @@ extension CompatContentUnavailableView where Description == EmptyView, Actions =
 	}
 }
 
-extension CompatContentUnavailableView where Description == Text, Actions == EmptyView {
-	init(@ViewBuilder content: () -> Content, @ViewBuilder description: () -> Text) {
+extension CompatContentUnavailableView where Actions == EmptyView {
+	init(@ViewBuilder content: () -> Content, @ViewBuilder description: () -> Description) {
 		self.content = content()
 		self.description = description()
 		self.actions = EmptyView()

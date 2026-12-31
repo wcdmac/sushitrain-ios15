@@ -1,4 +1,4 @@
-// Copyright (C) 2024 Tommy van der Vorst
+// Copyright (C) 2024-2026 Tommy van der Vorst
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
@@ -8,13 +8,6 @@ import SwiftUI
 import Combine
 import UserNotifications
 import Network
-
-struct StreamingProgress: Hashable, Equatable {
-	var folder: String
-	var path: String
-	var bytesSent: Int64
-	var bytesTotal: Int64
-}
 
 enum FolderMetric: String {
 	case none = ""
@@ -34,6 +27,15 @@ enum DeviceMetric: String {
 	case shortID = "shortID"
 	case lastSeenAgo = "lastSeenAgo"
 	case lastAddress = "lastAddress"
+	case version = "version"
+	case connectionCount = "connectionCount"
+	case crypto = "crypto"
+}
+
+enum DeviceDisplayMode: String {
+	case fullID
+	case shortID
+	case name
 }
 
 #if os(macOS)
@@ -61,9 +63,25 @@ enum AppStartupState: Equatable {
 
 class SushitrainDelegate: NSObject {
 	fileprivate var appState: AppState
+	private let streamingBytes = PassthroughSubject<Int64, Never>()
+	private var streamingStatisticsSubscription: AnyCancellable?
 
 	required init(appState: AppState) {
 		self.appState = appState
+
+		// Batch before updating the main-actor statistics so each chunk does not
+		// trigger AppStorage/CFPreferences work. Timed collection keeps every byte
+		// and also flushes the final batch when a stream stops.
+		streamingStatisticsSubscription =
+			streamingBytes
+			.collect(.byTime(DispatchQueue.main, .seconds(1)))
+			.filter { !$0.isEmpty }
+			.map { $0.reduce(Int64(0), +) }
+			.sink { [weak appState] bytes in
+				DispatchQueue.main.async {
+					appState?.appPersistentStatistics.recordStreamedBytes(bytes)
+				}
+			}
 	}
 }
 
@@ -84,6 +102,7 @@ class SushitrainDelegate: NSObject {
 	@AppStorage("lingeringEnabled") var lingeringEnabled: Bool = true
 	@AppStorage("foldersViewMetric") var viewMetric: FolderMetric = .none
 	@AppStorage("devicesViewMetric") var devicesViewMetric: DeviceMetric = .none
+	@AppStorage("startViewDeviceDisplay") var startViewDeviceDisplay: DeviceDisplayMode = .fullID
 	@AppStorage("previewVideos") var previewVideos: Bool = false
 	@AppStorage("tapFileToPreview") var tapFileToPreview: Bool = false
 	@AppStorage("cacheThumbnailsToDisk") var cacheThumbnailsToDisk: Bool = true
@@ -100,6 +119,8 @@ class SushitrainDelegate: NSObject {
 
 	// Number of seconds after which we remind the user that a device hasn't connected in a while
 	@AppStorage("longTimeNoSeeInterval") var longTimeNoSeeInterval = 86400.0 * 2.0  // two days
+	// Per-device overrides, also stored in seconds
+	@AppStorage("longTimeNoSeeDeviceIntervals") var longTimeNoSeeDeviceIntervals: AsJSON<[String: Double]> = AsJSON([:])
 
 	// Whether to ignore certain files by default when scanning for extraneous files (i.e. .DS_Store)
 	@AppStorage("ignoreExtraneousDefaultFiles") var ignoreExtraneousDefaultFiles: Bool = true
@@ -116,10 +137,8 @@ class SushitrainDelegate: NSObject {
 	// Default sort preference for (non-table) browsers
 	@AppStorage("browserSort") var defaultBrowserSort: AsJSON<BrowserViewSort> = AsJSON(BrowserViewSort())
 
-	#if os(iOS)
-		// Whether to re-enable hideHiddenFolders when app comes to the foreground
-		@AppStorage("rehideHiddenFoldersOnActivate") var rehideHiddenFoldersOnActivate: Bool = false
-	#endif
+	// Whether to re-enable hideHiddenFolders on foregrounding (after 30 seconds of inactivity on macOS)
+	@AppStorage("rehideHiddenFoldersOnActivate") var rehideHiddenFoldersOnActivate: Bool = false
 
 	#if os(macOS)
 		// The action to perform when a user clicks a folder in the dock menu
@@ -128,9 +147,43 @@ class SushitrainDelegate: NSObject {
 
 	// First run time
 	@AppStorage("firstRunAt") var firstRunAt: Double = 0.0
+
+	// Whether to disable connections when on cellular
+	@AppStorage("disableDevicesOnCellular") var disableDevicesOnCellular = false
+
+	// Whether to disable connections when on metered Wi-Fi
+	@AppStorage("disableDevicesOnMetered") var disableDevicesOnMetered = false
+
+	// Whether to disable connections when on low power mode
+	@AppStorage("disableDevicesInLowPowerMode") var disableDevicesInLowPowerMode = false
+
+	// Whether to prioritize streaming over syncing
+	@AppStorage("prioritizeStreaming") var prioritizeStreaming = true
 }
 
-struct SyncState {
+@MainActor class AppPersistentStatistics: ObservableObject {
+	// Total bytes streamed
+	@AppStorage("streamingBytesSentTotal") var streamingBytesSentTotal: Int = 0
+
+	// Total bytes streamed today
+	@AppStorage("streamingBytesSentToday") var streamingBytesSentToday: Int = 0
+
+	// Total bytes streamed today date (YYYY-MM-DD)
+	@AppStorage("streamingBytesSentTodayDay") var streamingBytesSentTodayDay: String = ""
+
+	func recordStreamedBytes(_ bytes: Int64) {
+		streamingBytesSentTotal += Int(bytes)
+
+		let today = Date().yyyyMMdd
+		if streamingBytesSentTodayDay != today {
+			streamingBytesSentTodayDay = today
+			streamingBytesSentToday = 0
+		}
+		streamingBytesSentToday += Int(bytes)
+	}
+}
+
+struct SyncState: Equatable {
 	let isDownloading: Bool
 	let isUploading: Bool
 	let connectedPeerCount: Int
@@ -152,43 +205,53 @@ struct SyncState {
 	}
 }
 
-@MainActor class AppState: ObservableObject {
+@Observable @MainActor class AppState {
 	private static let currentOnboardingVersion = 1
 
-	nonisolated let client: SushitrainClient
-	var photoBackup = PhotoBackup()
-	var changePublisher = PassthroughSubject<Void, Never>()
-	var pathMonitor: NWPathMonitor? = nil
-	var pingTimer: Timer? = nil
+	@ObservationIgnored nonisolated let client: SushitrainClient
+	@ObservationIgnored var photoBackup = PhotoBackup()
+	@ObservationIgnored var changePublisher = PassthroughSubject<Void, Never>()
+	@ObservationIgnored var pathMonitor: NWPathMonitor? = nil
+	@ObservationIgnored var pingTimer: Timer? = nil
 
-	@Published var isLoggingToFile: Bool = false
+	var isLoggingToFile: Bool = false
 
-	@Published private(set) var userSettings = AppUserSettings()
-	@Published private(set) var localDeviceID: String = ""
-	@Published private(set) var eventCounter: Int = 0
-	@Published private(set) var foldersWithExtraFiles: [String] = []
-	@Published private(set) var startupState: AppStartupState = .notStarted
-	@Published private(set) var isMigratedToNewDatabase: Bool = false
-	@Published private(set) var syncState: SyncState = SyncState(isDownloading: false, isUploading: false, connectedPeerCount: 0)
-	@Published private(set) var launchedAt = Date.now
-	@Published private(set) var maintenanceManager: MaintenanceManager!
+	private(set) var userSettings = AppUserSettings()
+	private(set) var appPersistentStatistics = AppPersistentStatistics()
+	private(set) var localDeviceID: String = ""
+	private(set) var eventCounter: Int = 0
+	fileprivate(set) var folderScanRevisions: [String: Int] = [:]
+	private(set) var foldersWithExtraFiles: [String] = []
+	private(set) var startupState: AppStartupState = .notStarted
+	// Client.Load holds the core mutex until database loading/migration finishes.
+	// Keep startup callbacks from querying the partially initialized core.
+	@ObservationIgnored private var hasLoadedClient = false
+	private(set) var isMigratedToNewDatabase: Bool = false
+	private(set) var syncState: SyncState = SyncState(isDownloading: false, isUploading: false, connectedPeerCount: 0)
+	private(set) var launchedAt = Date.now
+	private(set) var maintenanceManager: MaintenanceManager!
 
-	@Published fileprivate(set) var discoveredDevices: [String: [String]] = [:]
-	@Published fileprivate(set) var resolvedListenAddresses = Set<String>()
-	@Published fileprivate(set) var streamingProgress: StreamingProgress? = nil
-	@Published fileprivate(set) var lastChanges: [SushitrainChange] = []
-	@Published fileprivate(set) var currentNetworkPath: NWPath? = nil
+	fileprivate(set) var discoveredDevices: [String: [String]] = [:]
+	fileprivate(set) var resolvedListenAddresses = Set<String>()
+	fileprivate(set) var lastChanges: [SushitrainChange] = []
+	fileprivate(set) var currentNetworkPath: NWPath? = nil
+	private(set) var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
 
 	private let documentsDirectory: URL
 	private let configDirectory: URL
 	private var changeCancellable: AnyCancellable? = nil
+	private var settingsCancellable: AnyCancellable? = nil
+	private var streamingCancellable: AnyCancellable? = nil
 
 	#if os(iOS)
-		var backgroundManager: BackgroundManager!
-		private var lingerManager: LingerManager!
+		// Notification-service IPC can block even for APIs with completion handlers.
+		nonisolated private static let badgeUpdateQueue = DispatchQueue(label: "nl.t-shaped.sushitrain.badge", qos: .utility)
+		@ObservationIgnored var backgroundManager: BackgroundManager!
+		@ObservationIgnored private var lingerManager: LingerManager!
 	#endif
 
-	@Published private(set) var isSuspended = false
+	private(set) var isSuspended = false
+	@ObservationIgnored var streamingManager = StreamingManager()
 
 	static private var defaultIgnoredExtraneousFiles = [
 		".DS_Store", "Thumbs.db", "desktop.ini", ".Trashes", ".Spotlight-V100",
@@ -201,6 +264,7 @@ struct SyncState {
 		self.client = client
 		self.documentsDirectory = documentsDirectory
 		self.configDirectory = configDirectory
+		self.isMigratedToNewDatabase = !client.hasLegacyDatabase()
 
 		#if os(iOS)
 			self.backgroundManager = BackgroundManager(appState: self)
@@ -211,12 +275,74 @@ struct SyncState {
 
 		self.changeCancellable = self.changePublisher.throttle(
 			for: .seconds(0.5), scheduler: RunLoop.main, latest: true
-		).sink { [weak self] _ in
-			if let s = self {
-				s.eventCounter += 1
-				s.update()
+		).sink { @Sendable [weak self] _ in
+			Task { @MainActor [weak self] in
+				if let s = self {
+					s.eventCounter += 1
+					s.update()
+				}
 			}
 		}
+
+		self.streamingCancellable = self.streamingManager.changePublisher.throttle(
+			for: .seconds(0.5), scheduler: RunLoop.main, latest: true
+		).sink { [weak self] isStreaming in
+			self?.updateFolderSuspension(isStreaming: isStreaming)
+		}
+
+		// Listen for changes in user settings
+		self.settingsCancellable = self.userSettings.objectWillChange.sink { [weak self] in
+			Task { @MainActor [weak self] in
+				self?.onSettingsWillChange()
+			}
+		}
+
+		// Listen for power state changes
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(self.powerStateChanged),
+			name: Notification.Name.NSProcessInfoPowerStateDidChange,
+			object: nil
+		)
+	}
+
+	@objc nonisolated public func powerStateChanged(_ notification: Notification) {
+		Task {
+			Log.info("Power state change detected: isLowPowerModeEnabled=\(ProcessInfo.processInfo.isLowPowerModeEnabled)")
+			await MainActor.run {
+				self.isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+			}
+			// Update device suspension, it may change device state if userSettings.disableDevicesInLowPowerMode is enabled
+			await self.updateDeviceSuspension()
+
+			// Trigger global UI app update
+			await MainActor.run {
+				self.eventCounter += 1
+				self.update()
+			}
+		}
+	}
+
+	// Called whenever changes are made to the user settings. Technically it is called before such a change, but in
+	// reality, new values will have been set already on userSettings.
+	private func onSettingsWillChange() {
+		Log.info(
+			"App settings will change disableMetered=\(userSettings.disableDevicesOnMetered) disableCellular=\(userSettings.disableDevicesOnCellular)"
+		)
+
+		// Update device suspension to account for possibly new disableDevicesOnMetered/disableDevicesOnCellular setting
+		Task {
+			await self.updateDeviceSuspension()
+		}
+
+		// The 'prioritize streaming' setting may have changed, so update folder suspension
+		Task {
+			self.updateFolderSuspension(isStreaming: streamingManager.isStreaming)
+		}
+
+		// Trigger global UI app update
+		self.eventCounter += 1
+		self.update()
 	}
 
 	private func resolveBookmarks() {
@@ -226,7 +352,7 @@ struct SyncState {
 				if let bm = try BookmarkManager.shared.resolveBookmark(folderID: folderID) {
 					Log.info("We have a bookmark for folder \(folderID): \(bm)")
 					if let folder = client.folder(withID: folderID) {
-						let resolvedPath = bm.compatPath(percentEncoded: false)
+						let resolvedPath = bm.path(percentEncoded: false)
 						let oldPath = folder.path()
 						if oldPath != resolvedPath {
 							Log.info(
@@ -286,11 +412,13 @@ struct SyncState {
 					}
 					Log.info("Client loaded")
 				}.value
+				self.hasLoadedClient = true
 
 				// Resolve bookmarks
 				self.resolveBookmarks()
 
 				await self.updateDeviceSuspension()
+				self.updateFolderSuspension(isStreaming: false)
 
 				let folderIDs = client.folders()?.asArray() ?? []
 
@@ -345,7 +473,7 @@ struct SyncState {
 			// We just came out of onboarding, update the version so it is not shown again
 			userSettings.forceOnboardingOnNextStartup = false
 			userSettings.onboardingVersionShown = Self.currentOnboardingVersion
-			try? await Task.sleep(nanoseconds: 1_000_000_000)
+			try? await Task.sleep(for: .seconds(1))
 		}
 
 		do {
@@ -487,17 +615,16 @@ struct SyncState {
 			let folder = self.client.folder(withID: self.userSettings.cacheThumbnailsToFolderID)
 		{
 			// Check if we have this folder
-			ImageCache.shared.customCacheDirectory = folder.localNativeURL
+			ImageCache.shared.customPersistentCache = .folder(folder: folder, path: "")
 		}
 		else {
-			ImageCache.shared.customCacheDirectory = nil
+			ImageCache.shared.customPersistentCache = nil
 		}
 		Log.info(
-			"Apply settings: image cache enabled \(ImageCache.shared.diskCacheEnabled) dir: \(ImageCache.shared.customCacheDirectory.debugDescription)"
+			"Apply settings: image cache enabled \(ImageCache.shared.diskCacheEnabled) dir: \(ImageCache.shared.customPersistentCache.debugDescription)"
 		)
 
-		self.client.server?.maxMbitsPerSecondsStreaming = Int64(self.userSettings.streamingLimitMbitsPerSec)
-		Log.info("Apply settings: streaming limit=\(self.userSettings.streamingLimitMbitsPerSec) mbits/s")
+		self.client.setStreamingLimit(Int64(self.userSettings.streamingLimitMbitsPerSec))
 
 		do {
 			if self.userSettings.ignoreExtraneousDefaultFiles {
@@ -539,6 +666,7 @@ struct SyncState {
 	}
 
 	var isFinished: Bool {
+		guard self.hasLoadedClient else { return false }
 		return !self.client.isDownloading() && !self.client.isUploading() && !self.photoBackup.isBackingUp
 	}
 
@@ -584,12 +712,16 @@ struct SyncState {
 	}
 
 	func update() {
+		guard self.hasLoadedClient else { return }
 		self.localDeviceID = self.client.deviceID()
-		self.syncState = SyncState(
+		let nextState = SyncState(
 			isDownloading: self.client.isDownloading(),
 			isUploading: self.client.isUploading(),
 			connectedPeerCount: self.client.connectedPeerCount()
 		)
+		if self.syncState != nextState {
+			self.syncState = nextState
+		}
 
 		Task {
 			await self.updateBadge()
@@ -598,6 +730,9 @@ struct SyncState {
 
 	nonisolated func getPeersNotSeenForALongTime() async -> [SushitrainPeer] {
 		let interval = await self.userSettings.longTimeNoSeeInterval
+		let deviceIntervals = await MainActor.run {
+			self.userSettings.longTimeNoSeeDeviceIntervals.value ?? [:]
+		}
 		let ignored = await self.userSettings.ignoreLongTimeNoSeeDevices
 
 		let p = await self.peers()
@@ -611,7 +746,8 @@ struct SyncState {
 			}
 
 			if let d = $0.lastSeen()?.date() {
-				return -d.timeIntervalSinceNow > interval
+				let deviceInterval = deviceIntervals[$0.deviceID()] ?? interval
+				return -d.timeIntervalSinceNow > deviceInterval
 			}
 			return false
 		}
@@ -710,21 +846,25 @@ struct SyncState {
 	}
 
 	func updateBadge() async {
+		guard self.hasLoadedClient else { return }
 		await self.updateExtraneousFiles()
 		let numExtra = self.foldersWithExtraFiles.count
 		let numLongTimeNoSee = (await getPeersNotSeenForALongTime()).count
 		let numTotal = numExtra + numLongTimeNoSee
 
 		#if os(iOS)
-			DispatchQueue.main.async {
-				UIApplication.shared.compatSetBadgeCount(numTotal)
+			Self.badgeUpdateQueue.async {
+				UNUserNotificationCenter.current().setBadgeCount(numTotal) { error in
+					if let error {
+						Log.warn("Could not update app badge: \(error.localizedDescription)")
+					}
+				}
 			}
 		#elseif os(macOS)
 			let newBadge = numTotal > 0 ? String(numTotal) : ""
 			if NSApplication.shared.dockTile.badgeLabel != newBadge {
 				Log.info("Set dock tile badgeLabel \(numTotal)")
 			}
-			NSApplication.shared.dockTile.showsApplicationBadge = numTotal > 0
 			NSApplication.shared.dockTile.badgeLabel = newBadge
 			NSApplication.shared.dockTile.display()
 		#endif
@@ -732,9 +872,8 @@ struct SyncState {
 
 	private nonisolated func rebindServer() async {
 		let client = self.client
-		Log.info("(Re-)activate streaming server")
 		do {
-			try client.server?.listen()
+			try client.restartStreamingServer()
 		}
 		catch let error {
 			Log.warn("Error activating streaming server: " + error.localizedDescription)
@@ -746,13 +885,52 @@ struct SyncState {
 		await self.updateDeviceSuspension()
 	}
 
+	// Whether the app should disable connectivity because of the network connection type in use and/or low power mode
+	var shouldDisableConnectivity: Bool {
+		// Disable because we are on low power mode
+		if userSettings.disableDevicesInLowPowerMode && self.isLowPowerModeEnabled {
+			return true
+		}
+
+		if userSettings.disableDevicesOnCellular || userSettings.disableDevicesOnMetered {
+			if let path = self.currentNetworkPath {
+				return (deviceHasCellularCapability() && userSettings.disableDevicesOnCellular && path.usesInterfaceType(.cellular))
+					|| (userSettings.disableDevicesOnMetered && path.isExpensive)
+			}
+			else {
+				// Disable, just to be sure
+				return true
+			}
+		}
+		return false
+	}
+
+	@MainActor func updateFolderSuspension(isStreaming: Bool) {
+		guard self.hasLoadedClient else { return }
+		do {
+			try self.client.setAllFoldersSuspended(isStreaming && self.userSettings.prioritizeStreaming)
+		}
+		catch {
+			Log.warn("Failed to update folder suspension: \(error)")
+		}
+	}
+
 	nonisolated func updateDeviceSuspension() async {
+		guard await self.hasLoadedClient else { return }
 		do {
 			let client = self.client
 			// All devices are paused when the app is suspended (and unpaused when we get back to the foreground)
 			// This is a trick to force Syncthing to start connecting immediately when we are foregrounded
 			// On macOS, we do this when the device awakens from sleep
 			if await self.isSuspended {
+				// This pauses all devices ("pause: false" only applies to the supplied list of devices, the other devices are set to the opposite)
+				try client.setDevicesPaused(SushitrainListOfStrings.from(Array()), pause: false)
+				return
+			}
+
+			// Disable devies if the user wants to disable connectivity depending on the network connection type
+			if await self.shouldDisableConnectivity {
+				// This pauses all devices ("pause: false" only applies to the supplied list of devices, the other devices are set to the opposite)
 				try client.setDevicesPaused(SushitrainListOfStrings.from(Array()), pause: false)
 				return
 			}
@@ -858,8 +1036,8 @@ struct SyncState {
 		}
 	}
 
-	func onScenePhaseChange(to newPhase: ScenePhase) {
-		Log.info("Phase change to \(newPhase) lingeringEnabled=\(self.userSettings.lingeringEnabled)")
+	func onScenePhaseChange(from oldPhase: ScenePhase, to newPhase: ScenePhase) {
+		Log.info("Phase change from \(oldPhase) to \(newPhase) lingeringEnabled=\(self.userSettings.lingeringEnabled)")
 
 		switch newPhase {
 		case .background:
@@ -901,8 +1079,8 @@ struct SyncState {
 	}
 
 	func isInsideDocumentsFolder(_ url: URL) -> Bool {
-		return url.resolvingSymlinksInPath().compatPath(percentEncoded: false)
-			.hasPrefix(documentsDirectory.resolvingSymlinksInPath().compatPath(percentEncoded: false))
+		return url.resolvingSymlinksInPath().path(percentEncoded: false)
+			.hasPrefix(documentsDirectory.resolvingSymlinksInPath().path(percentEncoded: false))
 	}
 
 	static func requestNotificationPermissionIfNecessary() {
@@ -1022,6 +1200,14 @@ struct SyncState {
 #endif
 
 extension SushitrainDelegate: SushitrainClientDelegateProtocol {
+	func onFolderScanFinished(_ folderID: String?) {
+		guard let folderID else { return }
+		let appState = self.appState
+		DispatchQueue.main.async {
+			appState.folderScanRevisions[folderID, default: 0] += 1
+		}
+	}
+
 	func onChange(_ change: SushitrainChange?) {
 		if let change = change {
 			let appState = self.appState
@@ -1070,20 +1256,8 @@ extension SushitrainDelegate: SushitrainClientDelegateProtocol {
 			appState.changePublisher.send()
 		}
 	}
-}
 
-extension SushitrainDelegate: SushitrainStreamingServerDelegateProtocol {
-	func onStreamChunk(_ folder: String?, path: String?, bytesSent: Int64, bytesTotal: Int64) {
-		if let folder = folder, let path = path {
-			let appState = self.appState
-			DispatchQueue.main.async {
-				appState.streamingProgress = StreamingProgress(
-					folder: folder,
-					path: path,
-					bytesSent: bytesSent,
-					bytesTotal: bytesTotal
-				)
-			}
-		}
+	func onStreamChunk(_ bytesSent: Int64) {
+		streamingBytes.send(bytesSent)
 	}
 }

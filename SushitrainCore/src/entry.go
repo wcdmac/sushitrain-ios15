@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/fs"
 	"github.com/syncthing/syncthing/lib/model"
 	"github.com/syncthing/syncthing/lib/osutil"
@@ -88,7 +87,7 @@ func (entry *Entry) SymlinkTargetEntry() (*Entry, error) {
 }
 
 func (entry *Entry) Size() int64 {
-	return entry.info.FileSize()
+	return entry.info.Size
 }
 
 func (entry *Entry) RecursiveSize() (int64, error) {
@@ -147,7 +146,11 @@ func (entry *Entry) MaterializeSubdirectory() error {
 		return errors.New("invalid folder configuration")
 	}
 
-	if !entry.Folder.IsSelective() {
+	selective, err := entry.Folder.IsSelective()
+	if err != nil {
+		return err
+	}
+	if !selective {
 		return errors.New("folder is not selective")
 	}
 
@@ -161,7 +164,7 @@ func (entry *Entry) MaterializeSubdirectory() error {
 	if fc.IgnorePerms || entry.info.NoPermissions {
 		mode = 0o777
 	}
-	err := ffs.MkdirAll(nativeFilename, mode)
+	err = ffs.MkdirAll(nativeFilename, mode)
 	if err != nil {
 		return err
 	}
@@ -175,52 +178,21 @@ func (entry *Entry) MaterializeSubdirectory() error {
 	return nil
 }
 
-func (entry *Entry) FetchLocal(start int64, length int64) ([]byte, error) {
-	fc := entry.Folder.folderConfiguration()
-	if fc == nil {
-		return nil, errors.New("invalid folder")
-	}
-
-	ffs := fc.Filesystem()
-	_, err := ffs.Stat(entry.info.FileName())
-	if err == nil {
-		file, err := ffs.Open(entry.info.FileName())
-		if err != nil {
-			return nil, err
-		}
-		defer file.Close()
-
-		var read int64
-		buffer := make([]byte, length)
-		for {
-			n, err := file.ReadAt(buffer[read:], start+int64(read))
-			read += int64(n)
-			if err != nil {
-				return buffer, err
-			}
-			if read == length {
-				return buffer, nil
-			}
-		}
-	} else {
-		return nil, errors.New("file not available")
-	}
-}
-
 func (entry *Entry) IsLocallyPresent() bool {
 	fc := entry.Folder.folderConfiguration()
 	if fc == nil {
 		return false
 	}
 
-	// For custom filesystem types, files are never 'locally present' (their paths will not work on the actual system FS)
-	if fc.FilesystemType != config.FilesystemTypeBasic && fc.FilesystemType.String() != "" {
+	// Virtual filesystem paths do not correspond to native files.
+	if !isNativeFilesystem(fc.FilesystemType) {
 		return false
 	}
 
 	ffs := fc.Filesystem()
 	nativeFilename := osutil.NativeFilename(entry.info.FileName())
-	_, err := ffs.Stat(nativeFilename)
+	// Check the entry itself: a symlink is present even when its target is unavailable.
+	_, err := ffs.Lstat(nativeFilename)
 	return err == nil
 }
 
@@ -236,14 +208,15 @@ func (entry *Entry) IsSelected() bool {
 	return !res.IsIgnored()
 }
 
-func (entry *Entry) IsExplicitlySelected() bool {
+// IsExplicitlySelected returns an error when the selection cannot be determined.
+func (entry *Entry) IsExplicitlySelected() (bool, error) {
 	lines, _, err := entry.Folder.client.app.Internals.Ignores(entry.Folder.FolderID)
 	if err != nil {
-		return false
+		return false, err
 	}
 
 	selection := newSelection(lines)
-	return selection.isEntryExplicitlySelected(entry)
+	return selection.isEntryExplicitlySelected(entry), nil
 }
 
 func (entry *Entry) SetExplicitlySelected(selected bool) error {
@@ -408,7 +381,6 @@ type progressWriter struct {
 
 func (pw *progressWriter) Write(buf []byte) (n int, err error) {
 	if pw.delegate.IsCancelled() {
-		slog.Info("download delegate was cancelled; cancel context")
 		return 0, context.Canceled
 	}
 
@@ -418,61 +390,156 @@ func (pw *progressWriter) Write(buf []byte) (n int, err error) {
 	return
 }
 
-/** Download this file to the specific location (should be outside the synced folder!) **/
+/** Download this entry to the specific location (should be outside the synced folder!) **/
 func (entry *Entry) Download(toPath string, delegate DownloadDelegate) {
 	go func() {
-		context := context.WithoutCancel(context.Background())
-		m := entry.Folder.client.app.Internals
-		folderID := entry.Folder.FolderID
-		info, ok, err := m.GlobalFileInfo(folderID, entry.info.FileName())
-		if err != nil {
-			delegate.OnError(err.Error())
-			return
+		if entry.IsDirectory() {
+			entry.downloadDirectory(toPath, delegate)
+		} else {
+			entry.downloadFile(toPath, delegate)
 		}
+	}()
+}
 
-		if !ok {
-			delegate.OnError("file not found")
-			return
-		}
-
-		// Create file to download to
-		outFile, err := os.Create(toPath)
-		if err != nil {
-			delegate.OnError("could not open file for downloading to: " + err.Error())
-			return
-		}
-		// close fi on exit and check for its returned error
-		defer func() {
-			if err := outFile.Close(); err != nil {
-				panic(err)
-			}
-		}()
-
+func (entry *Entry) downloadDirectory(toPath string, delegate DownloadDelegate) {
+	go func() {
+		myPrefix := entry.Path() + "/"
+		slog.Info("downloadDirectory", "toPath", toPath, "prefix", myPrefix)
 		delegate.OnProgress(0.0)
-		mp := newMiniPuller(entry.Folder.client.Measurements, m)
-		pw := progressWriter{
-			out:      outFile,
-			delegate: delegate,
-			total:    int(info.Size),
-			written:  0,
-		}
 
-		err = mp.downloadInto(context, &pw, folderID, info)
+		// Find all containedPaths in this subdirectory
+		containedPaths, err := entry.Folder.List(myPrefix, false, true)
 		if err != nil {
 			delegate.OnError(err.Error())
 			return
 		}
+
+		// Ensure the toPath is a directory
+		err = os.MkdirAll(toPath, 0o700)
+		if err != nil {
+			delegate.OnError(err.Error())
+			return
+		}
+		slog.Info("downloadDirectory entries", "len", len(containedPaths.data))
+
+		for containedFileIndex, containedPath := range containedPaths.data {
+			if delegate.IsCancelled() {
+				return
+			}
+			slog.Info("contained", "path", containedPath)
+			subEntry, err := entry.Folder.GetFileInformation(myPrefix + containedPath)
+			if err != nil {
+				slog.Warn("downloadDirectory failed to get entry information", "path", containedPath)
+				delegate.OnError(err.Error())
+				return
+			}
+			slog.Info("contained", "entry", subEntry.info)
+
+			if subEntry.IsDeleted() {
+				continue
+			}
+
+			subEntryToPath := path.Join(toPath, containedPath)
+
+			if subEntry.IsDirectory() {
+				slog.Info("creating subdir", "entry", containedPath, "subEntryToPath", subEntryToPath)
+				err = os.MkdirAll(subEntryToPath, 0o700)
+				if err != nil {
+					delegate.OnError(err.Error())
+					return
+				}
+				continue
+			}
+
+			slog.Info("downloading", "entry", containedPath, "subEntryToPath", subEntryToPath)
+			var failed = false
+			subDelegate := &subDownloadDelegate{
+				parent: delegate,
+				errorCallback: func(err string) {
+					if !failed {
+						failed = true
+						delegate.OnError(err)
+					}
+				},
+				progressCallback: func(fraction float64) {
+					perFileFraction := 1.0 / float64(len(containedPaths.data))
+					delegate.OnProgress((float64(containedFileIndex) + fraction) * perFileFraction)
+				},
+			}
+			subEntry.downloadFile(subEntryToPath, subDelegate)
+			if failed {
+				return
+			}
+
+			delegate.OnProgress(float64(containedFileIndex+1) / float64(len(containedPaths.data)))
+		}
+
 		delegate.OnFinished(toPath)
 	}()
 }
 
-func (entry *Entry) OnDemandURL() string {
-	server := entry.Folder.client.Server
-	if server == nil {
-		return ""
+type subDownloadDelegate struct {
+	parent           DownloadDelegate
+	progressCallback func(fraction float64)
+	errorCallback    func(err string)
+}
+
+func (s *subDownloadDelegate) IsCancelled() bool {
+	return s.parent.IsCancelled()
+}
+
+func (s *subDownloadDelegate) OnError(err string) {
+	s.errorCallback(err)
+}
+
+func (s *subDownloadDelegate) OnFinished(path string) {
+	// Swallow
+}
+
+func (s *subDownloadDelegate) OnProgress(fraction float64) {
+	s.progressCallback(fraction)
+}
+
+var _ DownloadDelegate = &subDownloadDelegate{}
+
+/** Download this file to the specific location (should be outside the synced folder!) **/
+func (entry *Entry) downloadFile(toPath string, delegate DownloadDelegate) {
+	latest, err := entry.Folder.GetFileInformation(entry.Path())
+	if err != nil {
+		delegate.OnError(err.Error())
+		return
+	}
+	if latest == nil {
+		delegate.OnError("file not found")
+		return
 	}
 
-	return server.urlFor(entry.Folder.FolderID, entry.info.FileName())
+	// Create file to download to
+	outFile, err := os.Create(toPath)
+	if err != nil {
+		delegate.OnError("could not open file for downloading to: " + err.Error())
+		return
+	}
+	// close fi on exit and check for its returned error
+	defer func() {
+		if err := outFile.Close(); err != nil {
+			panic(err)
+		}
+	}()
+
+	delegate.OnProgress(0.0)
+	pw := progressWriter{
+		out:      outFile,
+		delegate: delegate,
+		total:    int(latest.Size()),
+	}
+
+	err = latest.reader(entry.Folder.client.ctx).writeTo(&pw)
+	if err != nil {
+		delegate.OnError(err.Error())
+		return
+	}
+	delegate.OnFinished(toPath)
 }
 
 func (entry *Entry) Extension() string {

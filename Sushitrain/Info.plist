@@ -2,11 +2,29 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>SynctrainAppGroup</key>
+	<string>$(SYNCTRAIN_APP_GROUP)</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>nl.t-shaped.Sushitrain.continued-background-sync</string>
 		<string>nl.t-shaped.Sushitrain.background-sync</string>
 		<string>nl.t-shaped.Sushitrain.short-background-sync</string>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Files and folders</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.data</string>
+				<string>public.directory</string>
+			</array>
+		</dict>
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
@@ -34,10 +52,6 @@
 		<string>audio</string>
 		<string>processing</string>
 	</array>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<true/>
-	<key>ITSEncryptionExportComplianceCode</key>
-	<string>c725a5cb-2954-4d01-9fe0-cb53e270346e</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>

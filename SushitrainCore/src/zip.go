@@ -1,4 +1,4 @@
-// Copyright (C) 2025 Tommy van der Vorst
+// Copyright (C) 2025-2026 Tommy van der Vorst
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
@@ -7,63 +7,40 @@ package sushitrain
 
 import (
 	"archive/zip"
-	"context"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"golang.org/x/exp/maps"
+	"golang.org/x/exp/slog"
 )
 
-type ArchiveFile interface {
-	Downloadable
-	AsDownloadable() Downloadable
-	Size() int64
-}
-
-type archiveFileInternal interface {
-	reader() (io.Reader, error)
-}
-
-type Archive interface {
-	Files(prefix string) (*ListOfStrings, error)
-	IsDirectory(path string) bool
-	Name() string
-	File(path string) (ArchiveFile, error)
-}
-
-type entryArchiveFile struct {
-	archive *entryArchive
+type zipArchiveFile struct {
+	archive *zipArchive
 	file    *zip.File
 }
 
-type entryArchive struct {
-	entry  *Entry
-	puller *miniPuller
-	mutex  sync.Mutex
-	files  []*zip.File
+type zipArchiveDirectory struct {
+	archive *zipArchive
+	path    string
 }
 
-func (e *Entry) IsArchive() bool {
-	return e.MIMEType() == "application/zip"
+type zipArchive struct {
+	entry *Entry
+	mutex sync.Mutex
+	files []*zip.File
 }
 
-func (e *Entry) Archive() Archive {
-	return &entryArchive{
-		entry:  e,
-		puller: newMiniPuller(e.Folder.client.Measurements, e.Folder.client.app.Internals),
-		mutex:  sync.Mutex{},
-		files:  nil,
-	}
-}
+var _ Archive = &zipArchive{}
 
-func (ea *entryArchive) Name() string {
+func (ea *zipArchive) Name() string {
 	return ea.entry.FileName()
 }
 
-func (ea *entryArchive) Files(prefix string) (*ListOfStrings, error) {
+func (ea *zipArchive) Files(prefix string) (*ListOfStrings, error) {
 	if len(prefix) > 0 && prefix[(len(prefix)-1):] != "/" {
 		return nil, errors.New("prefix must end in a slash")
 	}
@@ -103,7 +80,7 @@ func (ea *entryArchive) Files(prefix string) (*ListOfStrings, error) {
 	return List(maps.Keys(matches)), nil
 }
 
-func (ea *entryArchive) File(path string) (ArchiveFile, error) {
+func (ea *zipArchive) File(path string) (ArchiveFile, error) {
 	files, err := ea.allFiles()
 	if err != nil {
 		return nil, err
@@ -111,26 +88,39 @@ func (ea *entryArchive) File(path string) (ArchiveFile, error) {
 
 	for _, fi := range files {
 		if fi.Name == path {
-			return &entryArchiveFile{
+			return &zipArchiveFile{
 				file:    fi,
 				archive: ea,
+			}, nil
+		}
+	}
+
+	if ea.IsDirectory(path) {
+		childPaths, err := ea.Files(path)
+		if err != nil {
+			return nil, err
+		}
+		if len(childPaths.data) > 0 {
+			return &zipArchiveDirectory{
+				archive: ea,
+				path:    path,
 			}, nil
 		}
 	}
 	return nil, errors.New("file not found in archive")
 }
 
-func (ea *entryArchive) IsDirectory(path string) bool {
+func (ea *zipArchive) IsDirectory(path string) bool {
 	// Paths that end in a slash are directories
 	return len(path) > 0 && path[len(path)-1:] == "/"
 }
 
-func (ea *entryArchive) allFiles() ([]*zip.File, error) {
+func (ea *zipArchive) allFiles() ([]*zip.File, error) {
 	ea.mutex.Lock()
 	defer ea.mutex.Unlock()
 
 	if ea.files == nil {
-		reader, err := zip.NewReader(ea, ea.entry.Size())
+		reader, err := zip.NewReader(ea.entry.reader(ea.entry.Folder.client.ctx), ea.entry.Size())
 		if err != nil {
 			return nil, err
 		}
@@ -140,71 +130,159 @@ func (ea *entryArchive) allFiles() ([]*zip.File, error) {
 	return ea.files, nil
 }
 
-// ReadAt implements io.ReaderAt.
-func (ea *entryArchive) ReadAt(p []byte, off int64) (n int, err error) {
-	if buffer, err := ea.entry.FetchLocal(off, int64(len(p))); err == nil {
-		// We have this file completely locally
-		copy(p, buffer)
-		return len(buffer), nil
-	}
-
-	xn, err := ea.puller.downloadRange(context.Background(), ea.entry.Folder.client.app.Internals, ea.entry.Folder.FolderID, ea.entry.info, p, off)
-	return int(xn), err
-}
-
-func (ea *entryArchiveFile) FileName() string {
-	ps := strings.Split(ea.file.Name, "/")
+func (ea *zipArchiveFile) FileName() string {
+	// Subdirectory entries have a slash at the end, if we don't trim that the file name will be ""
+	path := strings.TrimSuffix(ea.file.Name, "/")
+	ps := strings.Split(path, "/")
 	return ps[len(ps)-1]
 }
 
-func (ea *entryArchiveFile) Download(toPath string, delegate DownloadDelegate) {
+func (ea *zipArchiveFile) Download(toPath string, delegate DownloadDelegate) {
 	go func() {
-		// Create file to download to
-		outFile, err := os.Create(toPath)
-		if err != nil {
-			delegate.OnError("could not open file for downloading to: " + err.Error())
-			return
+		if ea.file.FileInfo().IsDir() {
+			// Enumerate all files in this directory and run downloadFile on them
+			delegate.OnProgress(0.0)
+			ea.downloadDirectory(toPath, delegate)
+		} else {
+			ea.downloadFile(toPath, delegate)
 		}
-		// close fi on exit and check for its returned error
-		defer func() {
-			if err := outFile.Close(); err != nil {
-				panic(err)
-			}
-		}()
-
-		delegate.OnProgress(0.0)
-
-		reader, err := ea.reader()
-		if err != nil {
-			delegate.OnError("could not open file for downloading to: " + err.Error())
-			return
-		}
-
-		cReader := cancelableReader{
-			reader:     reader,
-			delegate:   delegate,
-			totalBytes: ea.file.UncompressedSize64,
-			readBytes:  0,
-		}
-		_, err = io.Copy(outFile, &cReader)
-		if err != nil {
-			delegate.OnError("could not open file for downloading to: " + err.Error())
-			return
-		}
-		delegate.OnFinished(toPath)
 	}()
 }
 
-func (ea *entryArchiveFile) Size() int64 {
+/** Recursively download the directory to the spcified location */
+func (ea *zipArchiveFile) downloadDirectory(toPath string, delegate DownloadDelegate) {
+	ea.archive.downloadDirectoryPath(ea.file.Name, toPath, delegate)
+}
+
+func (ea *zipArchive) downloadDirectoryPath(archivePath string, toPath string, delegate DownloadDelegate) {
+	childPaths, err := ea.Files(archivePath)
+	if err != nil {
+		delegate.OnError(err.Error())
+		return
+	}
+
+	err = os.MkdirAll(toPath, 0o700)
+	if err != nil {
+		delegate.OnError(err.Error())
+		return
+	}
+
+	entryCount := len(childPaths.data)
+	perEntryFraction := 1.0 / float64(entryCount)
+
+	for pathIndex, path := range childPaths.data {
+		strippedPath, found := strings.CutPrefix(path, archivePath)
+		if !found {
+			slog.Warn("invalid prefix", "path", path, "self", archivePath)
+			return
+		}
+
+		entryToPath := filepath.Join(toPath, strippedPath)
+
+		var failed = false
+		subDelegate := &subDownloadDelegate{
+			parent: delegate,
+			errorCallback: func(err string) {
+				if !failed {
+					failed = true
+					slog.Warn("zip file download failed", "error", err)
+					delegate.OnError(err)
+				}
+			},
+			progressCallback: func(fraction float64) {
+				delegate.OnProgress((float64(pathIndex) + fraction) * perEntryFraction)
+			},
+		}
+
+		if strings.HasSuffix(path, "/") {
+			ea.downloadDirectoryPath(path, entryToPath, subDelegate)
+		} else {
+			archiveFile, err := ea.File(path)
+			if err != nil {
+				delegate.OnError(err.Error())
+				return
+			}
+			archiveEntry := archiveFile.(*zipArchiveFile)
+			archiveEntry.downloadFile(entryToPath, subDelegate)
+		}
+
+		if failed {
+			return
+		}
+
+		delegate.OnProgress(float64(pathIndex+1) / float64(entryCount))
+	}
+
+	delegate.OnFinished(toPath)
+}
+
+func (ea *zipArchiveFile) downloadFile(toPath string, delegate DownloadDelegate) {
+	// Create file to download to
+	outFile, err := os.Create(toPath)
+	if err != nil {
+		delegate.OnError("could not open file for downloading to: " + err.Error())
+		return
+	}
+	// close fi on exit and check for its returned error
+	defer func() {
+		if err := outFile.Close(); err != nil {
+			panic(err)
+		}
+	}()
+
+	delegate.OnProgress(0.0)
+
+	reader, err := ea.reader()
+	if err != nil {
+		delegate.OnError("could not open file for downloading to: " + err.Error())
+		return
+	}
+
+	cReader := cancelableReader{
+		reader:     reader,
+		delegate:   delegate,
+		totalBytes: ea.file.UncompressedSize64,
+		readBytes:  0,
+	}
+	_, err = io.Copy(outFile, &cReader)
+	if err != nil {
+		delegate.OnError("could not open file for downloading to: " + err.Error())
+		return
+	}
+	delegate.OnFinished(toPath)
+}
+
+func (ea *zipArchiveFile) Size() int64 {
 	return ea.file.FileInfo().Size()
 }
 
-func (ea *entryArchiveFile) reader() (io.Reader, error) {
+func (ea *zipArchiveFile) reader() (io.Reader, error) {
 	return ea.file.Open()
 }
 
-func (ea *entryArchiveFile) AsDownloadable() Downloadable {
+func (ea *zipArchiveFile) AsDownloadable() Downloadable {
 	return ea
+}
+
+func (ea *zipArchiveDirectory) FileName() string {
+	path := strings.TrimSuffix(ea.path, "/")
+	ps := strings.Split(path, "/")
+	return ps[len(ps)-1]
+}
+
+func (ea *zipArchiveDirectory) Download(toPath string, delegate DownloadDelegate) {
+	go func() {
+		delegate.OnProgress(0.0)
+		ea.archive.downloadDirectoryPath(ea.path, toPath, delegate)
+	}()
+}
+
+func (ea *zipArchiveDirectory) AsDownloadable() Downloadable {
+	return ea
+}
+
+func (ea *zipArchiveDirectory) Size() int64 {
+	return 0
 }
 
 type cancelableReader struct {

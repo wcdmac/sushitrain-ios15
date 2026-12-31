@@ -50,11 +50,13 @@ struct ExternalSharingEncrypted: Equatable, Hashable, Codable {
 		if let root = URL(string: url) {
 			switch self.format {
 			case .basic:
-				let withPath = root.compatAppending(path: entry.encryptedFilePath(password))
+				let withPath = root.appending(
+					path: entry.encryptedFilePath(password), directoryHint: .notDirectory)
 				return URL(string: "#\(entry.fileKeyBase32(password))", relativeTo: withPath)
 			case .linkthing:
 				if let blobURLRoot = URL(string: self.blobURL) {
-					let blobURLPath = blobURLRoot.compatAppending(path: entry.encryptedFilePath(password))
+					let blobURLPath = blobURLRoot.appending(
+						path: entry.encryptedFilePath(password), directoryHint: .notDirectory)
 					let queryItems = [
 						URLQueryItem(name: "url", value: blobURLPath.absoluteString),
 						URLQueryItem(name: "key", value: entry.fileKeyBase32(password)),
@@ -77,13 +79,14 @@ struct ExternalSharingEncrypted: Equatable, Hashable, Codable {
 		if let root = URL(string: url) {
 			switch self.format {
 			case .basic:
-				let withPath = root.compatAppending(path: "E.syncthing-enc/NC/RYPTED")
+				let withPath = root.appending(
+					path: "E.syncthing-enc/NC/RYPTED", directoryHint: .notDirectory)
 				return URL(string: "#FILEKEY", relativeTo: withPath)
 			case .linkthing:
 				let queryItems = [
 					URLQueryItem(
 						name: "url",
-						value: URL(string: blobURL)?.compatAppending(
+						value: URL(string: blobURL)?.appending(
 							path: "E.syncthing-enc/NC/RYPTED"
 						).absoluteString ?? ""),
 					URLQueryItem(name: "key", value: "FILEKEY"),
@@ -108,8 +111,9 @@ struct ExternalSharingUnencrypted: Equatable, Hashable, Codable {
 	func urlForFile(path: String, isDirectory: Bool) -> URL? {
 		if let root = URL(string: url) {
 			if path.hasPrefix(self.prefix) {
-				let strippedPath = String(path.dropFirst(self.prefix.count))
-				return root.compatAppending(path: strippedPath)
+				let strippedPath = path.dropFirst(self.prefix.count)
+				return root.appending(
+					path: strippedPath, directoryHint: isDirectory ? .isDirectory : .notDirectory)
 			}
 		}
 		return nil

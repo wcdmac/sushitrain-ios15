@@ -6,6 +6,7 @@
 package sushitrain
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/syncthing/syncthing/lib/config"
@@ -80,7 +81,11 @@ func (peer *Peer) SetName(name string) error {
 }
 
 func (peer *Peer) Addresses() *ListOfStrings {
-	return List(peer.deviceConfiguration().Addresses)
+	dc := peer.deviceConfiguration()
+	if dc == nil {
+		return NewListOfStrings()
+	}
+	return List(dc.Addresses)
 }
 
 func (peer *Peer) IsConnected() bool {
@@ -92,6 +97,30 @@ func (peer *Peer) IsConnected() bool {
 	}
 
 	return peer.client.app.Internals.IsConnectedTo(peer.deviceID)
+}
+
+// PeerConnectionStats is a snapshot of the active connection details exposed to Swift.
+type PeerConnectionStats struct {
+	ClientVersion            string
+	SecondaryConnectionCount int
+	Crypto                   string
+}
+
+func (peer *Peer) ConnectionStats() *PeerConnectionStats {
+	if peer.client.app == nil || peer.client.app.Internals == nil {
+		return nil
+	}
+
+	stats, ok := peer.client.app.Internals.ConnectionStatsPerDevice()[peer.DeviceID()]
+	if !ok || !stats.Connected {
+		return nil
+	}
+
+	return &PeerConnectionStats{
+		ClientVersion:            stats.ClientVersion,
+		SecondaryConnectionCount: len(stats.Secondary),
+		Crypto:                   stats.Primary.Crypto,
+	}
 }
 
 func (peer *Peer) SetPaused(paused bool) error {
@@ -110,7 +139,7 @@ func (peer *Peer) IsPaused() bool {
 	if dc == nil {
 		return true
 	}
-	return peer.deviceConfiguration().Paused
+	return dc.Paused
 }
 
 func (peer *Peer) SetUntrusted(untrusted bool) error {
@@ -125,7 +154,7 @@ func (peer *Peer) IsUntrusted() bool {
 		return true
 	}
 
-	return peer.deviceConfiguration().Untrusted
+	return dc.Untrusted
 }
 
 func (peer *Peer) SetIntroducer(introducer bool) error {
@@ -140,7 +169,33 @@ func (peer *Peer) IsIntroducer() bool {
 		return false
 	}
 
-	return peer.deviceConfiguration().Introducer
+	return dc.Introducer
+}
+
+func (peer *Peer) Compression() string {
+	dc := peer.deviceConfiguration()
+	if dc == nil {
+		return "metadata"
+	}
+	value, _ := dc.Compression.MarshalText()
+	return string(value)
+}
+
+func (peer *Peer) SetCompression(value string) error {
+	var compression config.Compression
+	switch value {
+	case "never":
+		compression = config.CompressionNever
+	case "metadata":
+		compression = config.CompressionMetadata
+	case "always":
+		compression = config.CompressionAlways
+	default:
+		return fmt.Errorf("invalid compression mode: %q", value)
+	}
+	return peer.changeDeviceConfiguration(func(dc *config.DeviceConfiguration) {
+		dc.Compression = compression
+	})
 }
 
 func (peer *Peer) IntroducedBy() *Peer {
@@ -149,7 +204,7 @@ func (peer *Peer) IntroducedBy() *Peer {
 		return nil
 	}
 
-	did := peer.deviceConfiguration().IntroducedBy
+	did := dc.IntroducedBy
 	if did.Equals(protocol.EmptyDeviceID) {
 		return nil
 	}
@@ -181,6 +236,14 @@ func (peer *Peer) Remove() error {
 		}
 		cfg.Devices = devices
 	})
+}
+
+func (peer *Peer) IsFolderShared(folderID string) bool {
+	folder := peer.client.FolderWithID(folderID)
+	if folder == nil {
+		return false
+	}
+	return folder.IsSharedWithDeviceID(peer.DeviceID())
 }
 
 func (peer *Peer) SharedFolderIDs() *ListOfStrings {
@@ -221,4 +284,62 @@ func (peer *Peer) SetAddresses(addrs *ListOfStrings) error {
 	return peer.changeDeviceConfiguration(func(cfg *config.DeviceConfiguration) {
 		cfg.Addresses = addrs.data
 	})
+}
+
+// ReplaceIdentity preserves device settings and sharing while changing the identity.
+func (peer *Peer) ReplaceIdentity(deviceID string) error {
+	newID, err := protocol.DeviceIDFromString(deviceID)
+	if err != nil {
+		return err
+	}
+	var validationErr error
+	err = peer.client.changeConfiguration(func(cfg *config.Configuration) {
+		validationErr = replaceDeviceIdentity(cfg, peer.deviceID, newID, peer.client.deviceID())
+	})
+	if validationErr != nil {
+		return validationErr
+	}
+	return err
+}
+
+func replaceDeviceIdentity(cfg *config.Configuration, oldID, newID, localID protocol.DeviceID) error {
+	if oldID == localID {
+		return fmt.Errorf("cannot replace this device's own identity")
+	}
+	if newID == protocol.EmptyDeviceID || newID == localID {
+		return fmt.Errorf("invalid replacement device ID")
+	}
+	if newID == oldID {
+		return fmt.Errorf("the new device ID must be different from the current device ID")
+	}
+	oldIndex := -1
+	for i, device := range cfg.Devices {
+		if device.DeviceID == newID {
+			return fmt.Errorf("the device ID is already in use by another device")
+		}
+		if device.DeviceID == oldID {
+			oldIndex = i
+		}
+	}
+	if oldIndex < 0 {
+		return fmt.Errorf("the device no longer exists")
+	}
+	cfg.Devices[oldIndex].DeviceID = newID
+	for i := range cfg.Devices {
+		if cfg.Devices[i].IntroducedBy == oldID {
+			cfg.Devices[i].IntroducedBy = newID
+		}
+	}
+	for i := range cfg.Folders {
+		for j := range cfg.Folders[i].Devices {
+			device := &cfg.Folders[i].Devices[j]
+			if device.DeviceID == oldID {
+				device.DeviceID = newID
+			}
+			if device.IntroducedBy == oldID {
+				device.IntroducedBy = newID
+			}
+		}
+	}
+	return nil
 }

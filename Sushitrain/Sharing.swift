@@ -7,10 +7,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 @preconcurrency import SushitrainCore
 
-@available(iOS 16, *) extension SushitrainEntry: @retroactive Transferable {
+extension SushitrainEntry: @retroactive Transferable {
 	static public var transferRepresentation: some TransferRepresentation {
 		FileRepresentation(exportedContentType: .data, exporting: Self.sentTransferredFile).exportingCondition {
-			!$0.isSymlink() && !$0.isDirectory() && !$0.isDeleted()
+			!$0.isSymlink() && !$0.isDirectory() && !$0.isDeleted() && $0.size() != 0
 		}
 	}
 
@@ -26,10 +26,10 @@ import UniformTypeIdentifiers
 
 	private func downloadFileToSent() async throws -> SentTransferredFile {
 		let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-		let tempDirPath = tempDir.compatAppending(
+		let tempDirPath = tempDir.appending(
 			component: "Downloads-\(ProcessInfo().globallyUniqueString)")
 		try FileManager.default.createDirectory(at: tempDirPath, withIntermediateDirectories: true)
-		let filePath = tempDirPath.compatAppending(component: self.fileName())
+		let filePath = tempDirPath.appending(component: self.fileName())
 
 		struct DownloadError: Error {
 			let message: String
@@ -54,7 +54,7 @@ import UniformTypeIdentifiers
 			func onFinished(_ path: String?) {
 				if let p = path {
 					Log.info("DownloadFileToSent: completed path=\(p)")
-					self.continuation.resume(returning: URL(fileURLWithPath: p))
+					self.continuation.resume(returning: URL(filePath: p, directoryHint: .notDirectory))
 				}
 				else {
 					Log.warn("DownloadFileToSent: no path")
@@ -68,20 +68,20 @@ import UniformTypeIdentifiers
 
 		let url = try await withCheckedThrowingContinuation { cont in
 			let dlg = DownloadDelegate(cont)
-			self.download(filePath.compatPath(percentEncoded: false), delegate: dlg)
+			self.download(filePath.path(percentEncoded: false), delegate: dlg)
 		}
 		Log.info("Returning sent transferred file at: \(url)")
 		return SentTransferredFile(url, allowAccessingOriginalFile: false)
 	}
 }
 
-@available(iOS 16, *) struct FileShareLink: View {
+struct FileShareLink: View {
 	let file: SushitrainEntry
 	@State private var image: AsyncImagePhase = .empty
 
 	var body: some View {
 		self.shareLink
-			.disabled(file.isDirectory() || file.isSymlink() || file.isDeleted())
+			.disabled(file.isSymlink() || file.isDeleted() || file.size() == 0)
 			.task {
 				self.image = await ImageCache.shared.getThumbnail(file: file, forceCache: false)
 			}

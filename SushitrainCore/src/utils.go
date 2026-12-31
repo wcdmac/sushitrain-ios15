@@ -48,7 +48,7 @@ func Map[T, U any](ts []T, f func(T) U) []U {
 }
 
 func KeysOf[K comparable, V any](m map[K]V) []K {
-	keys := make([]K, 0)
+	keys := make([]K, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
 	}
@@ -66,6 +66,7 @@ func Filter[T any](input []T, f func(T) bool) []T {
 }
 
 var mimesByExtension = map[string]string{
+	".3mf":    "model/3mf",
 	".aac":    "audio/aac",
 	".abw":    "application/x-abiword",
 	".aif":    "audio/aiff",
@@ -101,6 +102,7 @@ var mimesByExtension = map[string]string{
 	".html":   "text/html",
 	".ico":    "image/vnd.microsoft.icon",
 	".ics":    "text/calendar",
+	".iso":    "application/x-iso9660-image",
 	".jar":    "application/java-archive",
 	".jpg":    "image/jpeg",
 	".jpeg":   "image/jpeg",

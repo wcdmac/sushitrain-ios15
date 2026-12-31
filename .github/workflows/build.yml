@@ -3,11 +3,14 @@ name: "Build iOS+macOS app"
 on:
   pull_request:
   push:
+    branches:
+      - '**'
     tags:
       - 'v*'
+  workflow_dispatch:
 
 env:
-  GO_VERSION: "~1.26.0"
+  GO_VERSION: "~1.27.0"
   IOS_DEPLOYMENT_TARGET: "15.0"
 
 permissions:
@@ -31,7 +34,7 @@ jobs:
           xcodebuild -downloadPlatform iOS
 
       - name: Check out repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Install Go
         uses: actions/setup-go@v5
@@ -81,9 +84,9 @@ jobs:
         with:
           name: Sushitrain iOS 15 ${{ github.ref_name }}
           body: |
-            Sushitrain adapted for iOS 15+
+            Sushitrain for iOS 15+ with Syncthing v2 core.
 
-            - **Synctrain.ipa** - iOS app (sideload with AltStore/Sideloadly/TrollStore)
+            - **Synctrain.ipa** - unsigned iOS app (sideload with AltStore/Sideloadly/TrollStore)
             - **Synctrain-macos.zip** - macOS app
           files: |
             Synctrain.ipa

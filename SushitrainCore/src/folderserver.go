@@ -6,6 +6,7 @@
 package sushitrain
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -87,6 +88,9 @@ type FolderServer struct {
 	subdirectory string
 	certificate  *selfSignedCertificate
 	cookieToken  string
+	zim          bool
+	content      http.Handler
+	cancel       context.CancelFunc
 }
 
 func NewFolderServer(client *Client, folderID string, subdirectory string) *FolderServer {
@@ -125,6 +129,10 @@ func (srv *FolderServer) CertificateFingerprintSHA256() []byte {
 }
 
 func (srv *FolderServer) Shutdown() {
+	if srv.cancel != nil {
+		srv.cancel()
+		srv.cancel = nil
+	}
 	if srv.listener != nil {
 		srv.listener.Close()
 		srv.listener = nil
@@ -159,6 +167,11 @@ func (srv *FolderServer) Listen() error {
 		slog.Error("could not listen", "cause", err)
 		return err
 	}
+	if srv.zim {
+		ctx, cancel := context.WithCancel(srv.client.ctx)
+		srv.cancel = cancel
+		srv.content = srv.zimHandler(ctx)
+	}
 
 	go http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		srv.handle(w, r)
@@ -170,8 +183,6 @@ func (srv *FolderServer) Listen() error {
 }
 
 func (srv *FolderServer) handle(w http.ResponseWriter, r *http.Request) {
-	slog.Info("folder server serve", "folderID", srv.folderID, "subdirectory", srv.subdirectory, "method", r.Method, "path", r.URL.Path)
-
 	if r.Method != "GET" && r.Method != "HEAD" {
 		http.Error(w, "invalid method", http.StatusBadRequest)
 		return
@@ -186,6 +197,10 @@ func (srv *FolderServer) handle(w http.ResponseWriter, r *http.Request) {
 
 	if cookie.Value != srv.CookieValue() {
 		http.Error(w, "invalid cookie", http.StatusUnauthorized)
+		return
+	}
+	if srv.content != nil {
+		srv.content.ServeHTTP(w, r)
 		return
 	}
 
@@ -237,28 +252,7 @@ func (srv *FolderServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set MIME type
-	ext := filepath.Ext(path)
-	mime := MIMETypeForExtension(ext)
-	if mime == "" {
-		mime = "application/octet-stream"
-	}
-	w.Header().Add("Content-type", mime)
-
-	// Obtain global file info
-	m := srv.client.app.Internals
-	info, ok, err := m.GlobalFileInfo(srv.folderID, pathInFolder)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if !ok {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-
-	// Actually send the file
-	serveEntry(w, r, srv.folderID, stEntry, info, srv.client.app.Internals, srv.client.Measurements, nil)
+	stEntry.reader(r.Context()).serveHTTP(w, r, nil)
 }
 
 func (srv *FolderServer) port() int {

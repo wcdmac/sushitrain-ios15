@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -53,7 +54,7 @@ type Client struct {
 	filesPath                  string
 	IgnoreEvents               bool
 	IsUsingCustomConfiguration bool
-	Server                     *StreamingServer
+	streaming                  streamingServer
 
 	connectedDeviceAddresses map[string]string
 	downloadProgress         map[string]map[string]*model.PullerProgress // folderID, path => progress
@@ -91,10 +92,12 @@ type Measurements struct {
 
 type ClientDelegate interface {
 	OnEvent(event string)
+	OnFolderScanFinished(folderID string)
 	OnDeviceDiscovered(deviceID string, addresses *ListOfStrings)
 	OnListenAddressesChanged(addresses *ListOfStrings)
 	OnChange(change *Change)
 	OnMeasurementsUpdated()
+	OnStreamChunk(bytesSent int64)
 }
 
 var (
@@ -110,7 +113,7 @@ const (
 
 func NewClient(configPath string, filesPath string, saveLog bool) *Client {
 	// Set version info
-	build.Version = "v2.1.0"
+	build.Version = "v2.2.0"
 	build.Host = "t-shaped.nl"
 	build.User = "sushitrain"
 
@@ -192,7 +195,6 @@ func NewClient(configPath string, filesPath string, saveLog bool) *Client {
 		ctx:                        ctx,
 		app:                        nil,
 		evLogger:                   evLogger,
-		Server:                     nil,
 		foldersDownloading:         make(map[string]bool, 0),
 		connectedDeviceAddresses:   make(map[string]string, 0),
 		IsUsingCustomConfiguration: isUsingCustomConfiguration,
@@ -295,13 +297,20 @@ func (clt *Client) handleEvent(evt events.Event) {
 		data := evt.Data.(map[string]interface{})
 		folder := data["folder"].(string)
 		state := data["to"].(string)
+		previousState, _ := data["from"].(string)
 		folderTransferring := (state == model.FolderSyncing.String() || state == model.FolderSyncWaiting.String() || state == model.FolderSyncPreparing.String())
 
 		clt.mutex.Lock()
 		clt.foldersDownloading[folder] = folderTransferring
 		if !clt.IgnoreEvents && clt.Delegate != nil {
+			delegate := clt.Delegate
 			clt.mutex.Unlock()
-			clt.Delegate.OnEvent(evt.Type.String())
+			// Forward completion before general UI events can be throttled. A short
+			// scan may start and finish between two UI updates.
+			if previousState == model.FolderScanning.String() && state != previousState {
+				delegate.OnFolderScanFinished(folder)
+			}
+			delegate.OnEvent(evt.Type.String())
 		} else {
 			clt.mutex.Unlock()
 		}
@@ -480,7 +489,6 @@ func (clt *Client) UploadingToPeers() *ListOfStrings {
 		}
 		if peerHasUploads {
 			peers = append(peers, peerID)
-			break
 		}
 	}
 	return List(peers)
@@ -574,13 +582,12 @@ func (clt *Client) HasMigratedLegacyDatabase() bool {
 	return true
 }
 
-// This method loads and migrates the Syncthing database. It also starts the streaming web
-// server. This method can take a while to complete and should only ever be called once.
+// Load migrates the Syncthing database and should only be called once.
 func (clt *Client) Load(resetDeltaIdxs bool) error {
 	clt.mutex.Lock()
 	defer clt.mutex.Unlock()
 
-	if clt.app != nil || clt.Server != nil {
+	if clt.app != nil {
 		return errors.New("client already started")
 	}
 
@@ -623,7 +630,9 @@ func (clt *Client) Load(resetDeltaIdxs bool) error {
 	}
 
 	// Default retention interval taken from Syncthing's CLI default
-	dbDeleteRetentionInterval := time.Duration(4320) * time.Hour
+	// See here: https://github.com/syncthing/syncthing/blob/94c3c1cdef718d568686620cbff268eeaaf2c87d/cmd/syncthing/main.go#L158
+	// and here: https://github.com/syncthing/syncthing/commit/7a76685d7ef277d2a4aaccf9685d55323ad1d6de
+	dbDeleteRetentionInterval := time.Duration(10920) * time.Hour
 	// It really wants to set up a temporary API while migrating...
 	if err := syncthing.TryMigrateDatabase(clt.ctx, dbDeleteRetentionInterval); err != nil {
 		slog.Warn("failed to migrate legacy database", "cause", err)
@@ -663,13 +672,9 @@ func (clt *Client) Start() error {
 
 	clt.Measurements = NewMeasurements(clt)
 
-	// Set up streaming server
-	server, err := NewServer(clt.app, clt.Measurements, clt.ctx)
-	if err != nil {
+	if err := clt.RestartStreamingServer(); err != nil {
 		return err
 	}
-	server.client = clt
-	clt.Server = server
 
 	// Subscribe to events
 	go clt.startEventListener()
@@ -711,7 +716,7 @@ func loadOrDefaultConfig(devID protocol.DeviceID, ctx context.Context, logger ev
 	cfg, _, err := config.Load(cfgFile, devID, logger)
 	if err != nil {
 		newCfg := config.New(devID)
-		newCfg.GUI.Enabled = false
+		newCfg.GUI.Enabled = false // Don't need the web UI, we have our own :-)
 		cfg = config.Wrap(cfgFile, newCfg, devID, logger)
 	}
 
@@ -719,7 +724,6 @@ func loadOrDefaultConfig(devID protocol.DeviceID, ctx context.Context, logger ev
 
 	// Always override the following options in config
 	waiter, err := cfg.Modify(func(conf *config.Configuration) {
-		conf.GUI.Enabled = false                             // Don't need the web UI, we have our own :-)
 		conf.Options.CREnabled = false                       // No crash reporting for now
 		conf.Options.URAccepted = -1                         // No usage reporting for now
 		conf.Options.ProgressUpdateIntervalS = 1             // We want to update the user often, it improves the experience and is worth the compute cost
@@ -736,7 +740,7 @@ func loadOrDefaultConfig(devID protocol.DeviceID, ctx context.Context, logger ev
 		// run. Therefore we re-set the absolute folder path here to [app documents directory]/[folder ID] if we don't have
 		// a folder marker in the old location but do have one in the new.
 		for _, folderConfig := range conf.Folders {
-			if folderConfig.FilesystemType == config.FilesystemTypeBasic {
+			if isNativeFilesystem(folderConfig.FilesystemType) {
 				standardPath := path.Join(filesPath, folderConfig.ID)
 				if folderConfig.Path != standardPath {
 					slog.Warn("configured folder path differs from expected path", "configured", folderConfig.Path, "expected", standardPath)
@@ -874,6 +878,18 @@ func (clt *Client) PeerWithShortID(shortID string) *Peer {
 	return nil
 }
 
+// This function pauses or resumes synchronization (block pulling) for all folders at once
+func (clt *Client) SetAllFoldersSuspended(suspend bool) error {
+	return clt.changeConfiguration(func(cfg *config.Configuration) {
+		for _, folder := range cfg.Folders {
+			if folder.BlockPulling == suspend {
+				folder.BlockPulling = !suspend
+				cfg.SetFolder(folder)
+			}
+		}
+	})
+}
+
 // This function sets all the listed device to the desired pause state, and all other devices to the opposite state.
 func (clt *Client) SetDevicesPaused(peers *ListOfStrings, pause bool) error {
 	ids := peers.data
@@ -924,7 +940,7 @@ func (clt *Client) AddPeer(deviceID string) error {
 	})
 }
 
-func (clt *Client) AddSpecialFolder(folderID string, fsType string, folderPath string, folderType string) error {
+func (clt *Client) AddSpecialFolder(folderID string, label string, fsType string, folderPath string, folderType string) error {
 	if clt.app == nil || clt.app.Internals == nil {
 		return ErrStillLoading
 	}
@@ -937,7 +953,7 @@ func (clt *Client) AddSpecialFolder(folderID string, fsType string, folderPath s
 	folderConfig.FilesystemType = config.FilesystemType(fsType)
 	folderConfig.Type = ft
 	folderConfig.Path = folderPath
-	folderConfig.Label = folderID
+	folderConfig.Label = cmp.Or(label, folderID)
 	folderConfig.Paused = false
 
 	// Add to configuration
@@ -952,7 +968,7 @@ func (clt *Client) AddSpecialFolder(folderID string, fsType string, folderPath s
 }
 
 // Leave path empty to add folder at default location
-func (clt *Client) AddFolder(folderID string, folderPath string, createAsOnDemand bool, createAsReceiveEncrypted bool) error {
+func (clt *Client) AddFolder(folderID string, label string, folderPath string, createAsOnDemand bool, createAsReceiveEncrypted bool) error {
 	if clt.app == nil || clt.app.Internals == nil {
 		return ErrStillLoading
 	}
@@ -964,13 +980,15 @@ func (clt *Client) AddFolder(folderID string, folderPath string, createAsOnDeman
 
 	folderConfig := clt.config.DefaultFolder()
 	folderConfig.ID = folderID
-	folderConfig.Label = folderID
+	folderConfig.Label = cmp.Or(label, folderID)
 	if len(folderPath) == 0 {
 		folderConfig.Path = path.Join(clt.filesPath, folderID)
 	} else {
 		folderConfig.Path = folderPath
 	}
-	folderConfig.Paused = false
+	// Keep the folder stopped until its initial ignores have been written.
+	// Otherwise Syncthing can start syncing before SetIgnores takes effect.
+	folderConfig.Paused = !createAsReceiveEncrypted
 
 	if createAsReceiveEncrypted {
 		folderConfig.Type = config.FolderTypeReceiveEncrypted
@@ -986,15 +1004,25 @@ func (clt *Client) AddFolder(folderID string, folderPath string, createAsOnDeman
 
 	if !createAsReceiveEncrypted {
 		// Set default ignores for on-demand sync
+		var ignores []string
 		if createAsOnDemand {
-			return clt.app.Internals.SetIgnores(folderID, []string{"*"})
-		} else {
-			// Create empty .stignore anyway because there may be an old one lingering around
-			return clt.app.Internals.SetIgnores(folderID, []string{})
+			ignores = []string{"*"}
 		}
-	} else {
-		return nil
+		// Create empty .stignore for full sync too, replacing any old one.
+		if err := clt.app.Internals.SetIgnores(folderID, ignores); err != nil {
+			// Leave the folder paused if its ignores could not be initialized.
+			return err
+		}
+		return clt.changeConfiguration(func(cfg *config.Configuration) {
+			folder, _, ok := cfg.Folder(folderID)
+			if !ok {
+				return
+			}
+			folder.Paused = false
+			cfg.SetFolder(folder)
+		})
 	}
+	return nil
 }
 
 func (clt *Client) SetNATEnabled(enabled bool) error {
@@ -1112,7 +1140,7 @@ func (clt *Client) UploadProgressForPeerFolderPath(deviceID string, folderID str
 					return nil
 				}
 
-				bytesTotal := info.FileSize()
+				bytesTotal := info.Size
 				if bytesTotal == 0 {
 					return nil
 				}
@@ -1309,6 +1337,9 @@ func (clt *Client) Search(text string, delegate SearchResultDelegate, maxResults
 	resultCount := 0
 
 	for _, folder := range clt.config.FolderList() {
+		if delegate.IsCancelled() {
+			return nil
+		}
 		if folderID != "" && folder.ID != folderID {
 			continue
 		}
@@ -1324,11 +1355,8 @@ func (clt *Client) Search(text string, delegate SearchResultDelegate, maxResults
 			}
 
 			if delegate.IsCancelled() {
-				// This shouild cancel the scan
-				break
+				return nil
 			}
-
-			gimmeMore := maxResults <= 0 || resultCount < maxResults
 
 			// Check prefix
 			if !strings.HasPrefix(f.Name, prefix) {
@@ -1338,11 +1366,14 @@ func (clt *Client) Search(text string, delegate SearchResultDelegate, maxResults
 			pathParts := strings.Split(f.Name, "/")
 			lowerFileName := strings.ToLower(pathParts[len(pathParts)-1])
 
-			if gimmeMore && !f.Deleted && strings.Contains(lowerFileName, text) {
+			if !f.Deleted && strings.Contains(lowerFileName, text) {
 				entry, err := folderObject.GetFileInformation(f.Name)
 				if err == nil {
 					resultCount += 1
 					delegate.Result(entry)
+					if maxResults > 0 && resultCount >= maxResults {
+						return nil
+					}
 				}
 			}
 		}
@@ -1414,54 +1445,78 @@ func (clt *Client) IsPendingFolderOfferedReceiveEncrypted(folderID string) (isOf
 	return anyOfferReceiveEncrypted && anyOffers, nil
 }
 
-func (clt *Client) pendingFolders() (map[string][]string, error) {
+type PendingFolder struct {
+	FolderID string
+	Label    string
+	Devices  *ListOfStrings
+}
+
+type PendingFolders struct {
+	byID map[string]*PendingFolder
+}
+
+func (p *PendingFolders) FolderIDs() *ListOfStrings {
+	return List(KeysOf(p.byID))
+}
+
+func (p *PendingFolders) FolderWithID(id string) *PendingFolder {
+	return p.byID[id]
+}
+
+func (p *PendingFolders) addOffer(folderID, deviceID, label string) {
+	folder := p.byID[folderID]
+	if folder == nil {
+		folder = &PendingFolder{FolderID: folderID, Devices: NewListOfStrings()}
+		p.byID[folderID] = folder
+	}
+	folder.Devices.Append(deviceID)
+	if folder.Label == "" && strings.TrimSpace(label) != "" {
+		folder.Label = label
+	}
+}
+
+func (clt *Client) PendingFolders() (*PendingFolders, error) {
 	if clt.app == nil || clt.app.Internals == nil {
 		return nil, ErrStillLoading
 	}
 
+	offers, err := clt.app.Internals.PendingFolders(protocol.EmptyDeviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Use configured device order so the first non-empty label is stable across refreshes.
 	peers := clt.config.DeviceList()
-	fids := map[string][]string{}
-	for _, peer := range peers {
-		peerFids, err := clt.app.Internals.PendingFolders(peer.DeviceID)
-		if err != nil {
-			return nil, err
-		}
-		for peerFid := range peerFids {
-			existing := fids[peerFid]
-			existing = append(existing, peer.DeviceID.String())
-			fids[peerFid] = existing
+	pending := &PendingFolders{byID: make(map[string]*PendingFolder)}
+	for folderID, folder := range offers {
+		for _, peer := range peers {
+			if offer, ok := folder.OfferedBy[peer.DeviceID]; ok {
+				pending.addOffer(folderID, peer.DeviceID.String(), offer.Label)
+			}
 		}
 	}
 
-	return fids, nil
+	return pending, nil
 }
 
 func (clt *Client) PendingFolderIDs() (*ListOfStrings, error) {
-	if clt.app == nil || clt.app.Internals == nil {
-		return nil, ErrStillLoading
-	}
-
-	pfs, err := clt.pendingFolders()
+	pfs, err := clt.PendingFolders()
 	if err != nil {
 		return nil, err
 	}
-	return List(KeysOf(pfs)), nil
+	return pfs.FolderIDs(), nil
 }
 
 func (clt *Client) DevicesPendingFolder(folderID string) (*ListOfStrings, error) {
-	if clt.app == nil || clt.app.Internals == nil {
-		return nil, ErrStillLoading
-	}
-
-	pfs, err := clt.pendingFolders()
+	pfs, err := clt.PendingFolders()
 	if err != nil {
 		return nil, err
 	}
 
-	if devs, ok := pfs[folderID]; ok {
-		return List(devs), nil
+	if folder := pfs.FolderWithID(folderID); folder != nil {
+		return folder.Devices, nil
 	}
-	return List([]string{}), nil
+	return NewListOfStrings(), nil
 }
 
 func (clt *Client) SetReconnectIntervalS(secs int) error {
@@ -1680,17 +1735,20 @@ func (c *Client) generateSupportBundle(writer io.Writer, appInfo []byte) error {
 		return err
 	}
 
-	// Goroutine profile
-	if p := pprof.Lookup("goroutine"); p != nil {
-		goroutineWriter, err := zipWriter.CreateHeader(&zip.FileHeader{
-			Name:     "goroutines.pprof",
-			Modified: time.Now(),
-			Method:   zip.Deflate,
-		})
-		if err != nil {
-			return err
+	// Go profiles
+	profileNames := []string{"goroutine", "block", "mutex", "heap", "goroutineleak"}
+	for _, profileName := range profileNames {
+		if p := pprof.Lookup(profileName); p != nil {
+			goroutineWriter, err := zipWriter.CreateHeader(&zip.FileHeader{
+				Name:     profileName + ".pprof",
+				Modified: time.Now(),
+				Method:   zip.Deflate,
+			})
+			if err != nil {
+				return err
+			}
+			_ = p.WriteTo(goroutineWriter, 0)
 		}
-		_ = p.WriteTo(goroutineWriter, 0)
 	}
 
 	if err = zipWriter.Close(); err != nil {
@@ -1719,6 +1777,24 @@ func (c *Client) getRedactedConfigFile() config.Configuration {
 	}
 
 	return rawConf
+}
+
+func (clt *Client) IsNetworkTrafficLowPriority() bool {
+	return clt.config.Options().TrafficClass == 4
+}
+
+func (clt *Client) SetNetworkTrafficLowPriority(lowPrio bool) error {
+	return clt.changeConfiguration(func(cfg *config.Configuration) {
+		if lowPrio {
+			// This sets Syncthing traffic as DSCP 'lower effort'. The DSCP value for lower effort traffic is 1, but
+			// the trafficClass setting is the full ToS / Traffic Class byte in IP, so we need to shift the desired
+			// DSCP value to the left by 2 bits to account for the two least significant ECN (Explicit Congestion
+			// Notification) bits: 1<<2 = 4.
+			cfg.Options.TrafficClass = 4
+		} else {
+			cfg.Options.TrafficClass = 0
+		}
+	})
 }
 
 /** Returns the free disk space on the volume where the database is stored */
@@ -1767,11 +1843,12 @@ func (m *Measurements) actuallyMeasure() {
 	for _, device := range devices {
 		if m.client.app.Internals.IsConnectedTo(device.DeviceID) {
 			start := time.Now()
-			pingContext, _ := context.WithTimeout(ctx, time.Second*1)
+			pingContext, cancelPing := context.WithTimeout(ctx, time.Second*1)
 
 			// Make a faux request. This is expected to return a 'generic error' but we are not actually interested in the
 			// requested block anyway, just in the time it takes to respond.
-			_, _ = m.client.app.Internals.DownloadBlock(pingContext, device.DeviceID, "__fake_folder", "__fake_file_name_for_ping", 0, protocol.BlockInfo{Size: 1}, false)
+			fakeHash := [32]byte{}
+			_, _ = m.client.app.Internals.DownloadBlock(pingContext, device.DeviceID, "__fake_folder", "__fake_file_name_for_ping", 0, protocol.BlockInfo{Size: 1, Offset: 0, Hash: fakeHash[:]}, false)
 			if pingContext.Err() == nil {
 				duration := time.Since(start)
 				latencies[device.DeviceID.String()] = Measurement{
@@ -1781,6 +1858,7 @@ func (m *Measurements) actuallyMeasure() {
 			} else {
 				slog.Info("ping error", "cause", pingContext.Err())
 			}
+			cancelPing()
 		}
 	}
 

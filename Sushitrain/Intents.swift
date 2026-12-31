@@ -3,14 +3,10 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
-#if canImport(AppIntents)
-import SwiftUI
+@preconcurrency import AppIntents
 @preconcurrency import SushitrainCore
 import UniformTypeIdentifiers
-import AppIntents
 
-@available(iOS 16, macOS 13, *)
-@available(iOS 16, macOS 13, *)
 private enum IntentHandlingError: LocalizedError {
 	case appStartupFailed(String)
 	case unsupported(String)
@@ -32,8 +28,8 @@ private enum IntentHandlingError: LocalizedError {
 }
 
 extension AppState {
-	@available(iOS 16, macOS 13, *)
 	fileprivate func waitForAppStarted() async throws {
+		// Wait for app startup
 		do {
 			while self.startupState != .started {
 				if case .onboarding = self.startupState {
@@ -45,8 +41,9 @@ extension AppState {
 					throw IntentHandlingError.appStartupFailed(msg)
 				}
 
+				// Just give it some time
 				Log.info("Waiting for client startup...")
-				try await compatTaskSleep(milliseconds: 100)
+				try await Task.sleep(for: .milliseconds(100))
 			}
 		}
 		catch {
@@ -56,7 +53,6 @@ extension AppState {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct SynchronizePhotosIntent: AppIntent {
 	static let title: LocalizedStringResource = "Back-up new photos"
 
@@ -72,7 +68,6 @@ struct SynchronizePhotosIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct GenerateThumbnailsIntent: AppIntent {
 	static let title: LocalizedStringResource = "Generate thumbnails"
 
@@ -114,17 +109,20 @@ struct GenerateThumbnailsIntent: AppIntent {
 		await appState.awake()
 
 		do {
+			// Check preconditions
 			let folder = self.folderEntity.folder
 			let ic = ImageCache.forFolder(folder)
 			if !ic.diskCacheEnabled {
 				throw GenerateThumbnailsError.notEnabled
 			}
-			if !ic.diskHasSpace {
+			if !(await ic.diskHasSpace()) {
 				throw GenerateThumbnailsError.insufficientDiskSpace
 			}
 
+			// Generate thumbnails
 			let tg = FolderSettingsManager.shared.settingsFor(folderID: folder.folderID).thumbnailGeneration
 
+			// Generate, wait for either the generation or the timeout to complete
 			try await withThrowingTaskGroup { group in
 				group.addTask {
 					try await generateThumbnailsFor(
@@ -132,7 +130,7 @@ struct GenerateThumbnailsIntent: AppIntent {
 				}
 
 				group.addTask {
-					try await compatTaskSleep(seconds: Double(self.time))
+					try await Task.sleep(for: .seconds(self.time))
 				}
 
 				defer { group.cancelAll() }
@@ -148,7 +146,6 @@ struct GenerateThumbnailsIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct SynchronizeIntent: AppIntent {
 	static let title: LocalizedStringResource = "Synchronize for a while"
 
@@ -166,7 +163,7 @@ struct SynchronizeIntent: AppIntent {
 			try await appState.waitForAppStarted()
 			await appState.awake()
 			do {
-				try await compatTaskSleep(seconds: Double(self.time))
+				try await Task.sleep(for: .seconds(self.time))
 			}
 			catch {
 				await appState.sleep()
@@ -178,20 +175,18 @@ struct SynchronizeIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 enum FileEntityQueryPredicate {
 	case fileNameContains(String)
 	case folderEquals(FolderEntity)
 	case pathPrefix(String)
 }
 
-@available(iOS 16, macOS 13, *)
 struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
-	nonisolated(unsafe) static let sortingOptions = SortingOptions {
+	static let sortingOptions = SortingOptions {
 		SortableBy(\FileEntity.$name)
 	}
 
-	nonisolated(unsafe) static let properties = QueryProperties {
+	static let properties = QueryProperties {
 		Property(\.$name) {
 			ContainsComparator { FileEntityQueryPredicate.fileNameContains($0) }
 		}
@@ -255,6 +250,7 @@ struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 
 		try await appState.waitForAppStarted()
 
+		// Map query to search parameters
 		for c in comparators {
 			switch c {
 			case .fileNameContains(let s):
@@ -275,12 +271,14 @@ struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 			}
 		}
 
+		// Perform search
 		let client = appState.client
 		let results = ResultsCollector()
 		try client.search(
 			searchTerm, delegate: results, maxResults: limit ?? -1, folderID: folder?.folderID,
 			prefix: prefix)
 
+		// Sort results
 		results.results.sort(by: { (a, b) in
 			for s in sortedBy {
 				switch s.by {
@@ -299,7 +297,7 @@ struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 		return results.results.map { FileEntity(file: $0) }
 	}
 
-	func entities(for identifiers: [FileEntity.ID]) async throws -> [FileEntity] {
+	func entities(for identifiers: [DeviceEntity.ID]) async throws -> [FileEntity] {
 		try await appState.waitForAppStarted()
 		let client = appState.client
 		return identifiers.compactMap { urlString in
@@ -319,7 +317,6 @@ struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct FileEntity: AppEntity {
 	typealias DefaultQuery = FileEntityQuery
 	static let defaultQuery = FileEntityQuery()
@@ -368,6 +365,7 @@ struct FileEntity: AppEntity {
 			image: DisplayRepresentation.Image(systemName: self.file.systemImage))
 	}
 
+	// stfile://folderID/foo/bar/file.txt
 	var id: String {
 		var uc = URLComponents()
 		uc.scheme = "stfile"
@@ -377,7 +375,6 @@ struct FileEntity: AppEntity {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct DeviceEntity: AppEntity {
 	static let defaultQuery = DeviceEntityQuery()
 	typealias DefaultQuery = DeviceEntityQuery
@@ -425,7 +422,6 @@ struct DeviceEntity: AppEntity {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct FolderEntity: AppEntity, Equatable {
 	static let defaultQuery = FolderEntityQuery()
 
@@ -466,7 +462,6 @@ struct FolderEntity: AppEntity, Equatable {
 	var url: URL?
 }
 
-@available(iOS 16, macOS 13, *)
 struct FolderEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery {
 	func allEntities() async throws -> [FolderEntity] {
 		return await appState.folders().map {
@@ -498,7 +493,6 @@ struct FolderEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery 
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct DeviceEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery {
 	func allEntities() async throws -> [DeviceEntity] {
 		try await appState.waitForAppStarted()
@@ -531,7 +525,6 @@ struct DeviceEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery 
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct GetExtraneousFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get new, unsynchronized files in folder"
 
@@ -545,6 +538,7 @@ struct GetExtraneousFilesIntent: AppIntent {
 		try await appState.waitForAppStarted()
 
 		if !folderEntity.folder.isRegularFolder {
+			// Photo folders have no extraneous files
 			return .result(value: [])
 		}
 
@@ -552,7 +546,7 @@ struct GetExtraneousFilesIntent: AppIntent {
 		if let folderPath = folderEntity.folder.localNativeURL {
 			return .result(
 				value: files.compactMap { path in
-					let fileURL = folderPath.compatAppending(path: path)
+					let fileURL = folderPath.appending(path: path)
 					return IntentFile(fileURL: fileURL)
 				})
 		}
@@ -562,7 +556,6 @@ struct GetExtraneousFilesIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct GetNeededFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get files in folder needed by this device"
 
@@ -578,13 +571,12 @@ struct GetNeededFilesIntent: AppIntent {
 		let folderPath = folderEntity.folder.localNativeURL!
 		return .result(
 			value: files.compactMap { path in
-				let fileURL = folderPath.compatAppending(path: path)
+				let fileURL = folderPath.appending(path: path)
 				return IntentFile(fileURL: fileURL)
 			})
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct GetRemoteNeededFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get files in folder needed by another device"
 
@@ -603,13 +595,12 @@ struct GetRemoteNeededFilesIntent: AppIntent {
 		let folderPath = folderEntity.folder.localNativeURL!
 		return .result(
 			value: files.compactMap { path in
-				let fileURL = folderPath.compatAppending(path: path)
+				let fileURL = folderPath.appending(path: path)
 				return IntentFile(fileURL: fileURL)
 			})
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct RescanIntent: AppIntent {
 	static let title: LocalizedStringResource = "Rescan folder"
 
@@ -634,7 +625,6 @@ struct RescanIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct RemoveEmptySubdirectoriesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Remove unsynchronized empty subdirectories"
 
@@ -655,7 +645,6 @@ struct RemoveEmptySubdirectoriesIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct UnselectSynchronizedFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Deselect files that are on other devices"
 
@@ -712,14 +701,12 @@ struct UnselectSynchronizedFilesIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 enum ConfigureEnabled: String, Codable, Sendable {
 	case enabled = "enabled"
 	case disabled = "disabled"
 	case doNotChange = "doNotChange"
 }
 
-@available(iOS 16, macOS 13, *)
 extension ConfigureEnabled: AppEnum {
 	static var caseDisplayRepresentations: [ConfigureEnabled: DisplayRepresentation] {
 		return [
@@ -736,14 +723,12 @@ extension ConfigureEnabled: AppEnum {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 enum ConfigureHidden: String, Codable, Sendable {
 	case hidden = "hidden"
 	case shown = "shown"
 	case doNotChange = "doNotChange"
 }
 
-@available(iOS 16, macOS 13, *)
 extension ConfigureHidden: AppEnum {
 	static var caseDisplayRepresentations: [ConfigureHidden: DisplayRepresentation] {
 		return [
@@ -760,7 +745,6 @@ extension ConfigureHidden: AppEnum {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct ConfigureFolderIntent: AppIntent {
 	static let title: LocalizedStringResource = "Configure folder(s)"
 
@@ -806,7 +790,6 @@ enum IntentError: Error {
 	case folderNotFound
 }
 
-@available(iOS 16, macOS 13, *)
 struct GetFolderIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get folder directory"
 
@@ -826,7 +809,6 @@ struct GetFolderIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct SearchInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Search files in app"
 	static let openAppWhenRun: Bool = true
@@ -847,7 +829,6 @@ struct SearchInAppIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct OpenFolderInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Show folder in the app"
 	static let openAppWhenRun: Bool = true
@@ -871,7 +852,6 @@ struct OpenFolderInAppIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct OpenFileInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Show file in the app"
 	static let openAppWhenRun: Bool = true
@@ -890,7 +870,6 @@ struct OpenFileInAppIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct ConfigureDeviceIntent: AppIntent {
 	static let title: LocalizedStringResource = "Configure device(s)"
 
@@ -906,6 +885,7 @@ struct ConfigureDeviceIntent: AppIntent {
 	func perform() async throws -> some IntentResult {
 		try await appState.waitForAppStarted()
 		for f in self.deviceEntities {
+			// TODO: check if this works correctly with device suspension
 			switch self.enable {
 			case .enabled:
 				try f.peer.setPaused(false)
@@ -920,7 +900,6 @@ struct ConfigureDeviceIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct GetDeviceIDIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get device ID"
 
@@ -932,7 +911,6 @@ struct GetDeviceIDIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct DownloadFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Download files"
 
@@ -951,11 +929,14 @@ struct DownloadFilesIntent: AppIntent {
 	@MainActor
 	func perform() async throws -> some ReturnsValue<[IntentFile]> {
 		try await appState.waitForAppStarted()
+		// Reconnect to peers
 		await appState.awake()
 
 		do {
+			// Time until which we can wait for peers to connect
 			let deadline = Date.now.addingTimeInterval(Double(maxWaitingTime))
 
+			// Collect all the files
 			var files: [IntentFile] = []
 			for file in self.files {
 				if file.file.isDirectory() || file.file.isDeleted() || file.file.isSymlink() {
@@ -966,6 +947,7 @@ struct DownloadFilesIntent: AppIntent {
 					files.append(IntentFile(fileURL: fu))
 				}
 				else {
+					// Wait for at least one peer to connect
 					var firstTimeWaiting = false
 					while maxWaitingTime <= 0 || deadline > Date.now {
 						let peersNeeded = try file.file.peersWithFullCopy().asArray()
@@ -974,7 +956,7 @@ struct DownloadFilesIntent: AppIntent {
 								Log.info("Waiting for a peer to connect...")
 								firstTimeWaiting = true
 							}
-							try await compatTaskSleep(milliseconds: 200)
+							try await Task.sleep(for: .milliseconds(200))
 						}
 						else {
 							break
@@ -1000,7 +982,6 @@ struct DownloadFilesIntent: AppIntent {
 	}
 }
 
-@available(iOS 16, macOS 13, *)
 struct AppShortcuts: AppShortcutsProvider {
 	static var appShortcuts: [AppShortcut] {
 		return [
@@ -1031,4 +1012,3 @@ struct AppShortcuts: AppShortcutsProvider {
 		]
 	}
 }
-#endif

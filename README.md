@@ -58,6 +58,10 @@ Note that XCode will, by default, invoke the aforementioned Makefile for the Go 
 development it may be easier to build the framework by hand to be able to easily see any compiler output (a subsequent make
 invocation from XCode should be rather quick if nothing changed since the manual invocation).
 
+For unsigned release archives, run `make` from the repository root. This creates
+`Build/synctrain-macos.xcarchive` and `Build/synctrain-ios.xcarchive`. Use `make mac` or `make ios` to build one platform.
+`make cleanup` removes `Build/DerivedData` and keeps the archives. Regular Xcode builds use Xcode's default locations.
+
 ## Debugging
 
 ### Logging
@@ -96,6 +100,8 @@ To select a specific version:
 4. Update version number in [sushitrain.go](./SushitrainCore/src/sushitrain.go)
 
 To use the `main` branch, run `go get -u github.com/syncthing/syncthing@main` in the `SushitrainCore` directory.
+
+To obtain the Go version for a Git branch, run e.g. `go mod download --json github.com/pixelspark/syncthing@HASH | jq '.Version'`.
 
 ### Using a local version of Syncthing
 
@@ -198,8 +204,13 @@ synchronisation is enabled. File downloads use the same mechanism as regular 'pu
 
 To enable streaming playback of media files, Sushitrain runs an HTTP server on localhost on a random port. When a user selects
 a video file for streaming, it will point the media player to a special URL (`/file?folder=X&path=Y&signature=Z`) that supports
-HTTP range requests. Range requests will cause only the blocks necessary to fulfill the request to be fetched from the Syncthing
-remote peer.
+HTTP range requests. The Go framework shares block downloads and a 32 MiB cache across requests and archive reads.
+It adjusts parallel transfers per file and peer based on throughput and latency, prioritizing blocks near the
+playhead. Each range can read ahead up to 24 blocks or 4 MiB (at least one block).
+
+Remote playback buffers up to five seconds before starting. During buffering, click the circular indicator in
+the viewer toolbar to see the buffered time, **Play Now**, or **Download First**. The download is a temporary
+copy that is removed when you leave the preview. Local files start immediately.
 
 ### Custom configurations
 

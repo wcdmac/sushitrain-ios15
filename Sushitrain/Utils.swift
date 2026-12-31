@@ -1,4 +1,4 @@
-// Copyright (C) 2024 Tommy van der Vorst
+// Copyright (C) 2024-2026 Tommy van der Vorst
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
@@ -50,6 +50,12 @@ extension SushitrainPeer {
 
 	var systemImage: String {
 		return self.isConnected() ? "externaldrive.fill.badge.checkmark" : "externaldrive.fill"
+	}
+}
+
+extension SushitrainPeerConnectionStats {
+	var formattedConnectionCount: String {
+		secondaryConnectionCount > 0 ? "1+\(secondaryConnectionCount)" : "1"
 	}
 }
 
@@ -189,8 +195,7 @@ extension SushitrainFolder {
 			return false
 		}
 
-		let fsType = self.filesystemType()
-		return fsType == "basic" || fsType == ""
+		return self.isNativeFilesystem()
 	}
 
 	var isPhotoFolder: Bool {
@@ -199,6 +204,28 @@ extension SushitrainFolder {
 
 	var hasEncryptedPeers: Bool {
 		return (self.sharedEncryptedWithDeviceIDs()?.count() ?? 0) > 0
+	}
+
+	var versioningArchiveURL: URL? {
+		if self.versioningType().isEmpty {
+			return nil
+		}
+
+		let path = self.versioningPath()
+		if path.isEmpty {
+			return nil
+		}
+		return URL(fileURLWithPath: path)
+	}
+
+	var versioningArchiveExists: Bool {
+		guard let url = self.versioningArchiveURL else {
+			return false
+		}
+
+		var isDirectory: ObjCBool = false
+		return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
+			&& isDirectory.boolValue
 	}
 
 	@MainActor
@@ -327,6 +354,10 @@ extension SushitrainEntry {
 		return self.mimeType() == "application/pdf"
 	}
 
+	var isZIM: Bool {
+		self.fileName().lowercased().hasSuffix(".zim")
+	}
+
 	var isHTML: Bool {
 		return self.mimeType() == "text/html"
 	}
@@ -353,6 +384,11 @@ extension SushitrainEntry {
 
 	var canThumbnail: Bool {
 		if self.isSymlink() || self.isDirectory() || self.isArchive() {
+			return false
+		}
+
+		// Empty files never have a thumbnail (there is nothing to show)
+		if self.size() == 0 {
 			return false
 		}
 
@@ -415,31 +451,72 @@ extension SushitrainEntry {
 		return false
 	}
 
+	var canAttemptPreview: Bool {
+		if self.isDirectory() || self.isSymlink() || self.isDeleted() {
+			return false
+		}
+
+		return self.isLocallyPresent() || self.isStreamable
+	}
+
 	// Shared functionality for swipe and toggle selection views
 	var isSelectionToggleAvailable: Bool {
 		if let folder = self.folder {
-			return folder.isSelective()
+			return folder.isSelective() == true
 		}
 		return false
 	}
 
 	// First check to see if this action should be disabled
 	var isSelectionToggleShallowDisabled: Bool {
-		if self.isSymlink() {
+		if self.isSymlink() || self.isExplicitlySelected() == nil {
 			return true
 		}
 		if let folder = self.folder {
-			return !folder.isSelective() || !folder.isIdleOrSyncing
+			return folder.isSelective() != true || !folder.isIdleOrSyncing
 		}
 		return true
+	}
+
+	/// Prepare the warning without changing selection. The toggle checks availability again on confirmation.
+	func deselectionConfirmationMessage() throws -> String {
+		guard try self.peersWithFullCopy().count() > 0 else {
+			throw NSError(
+				domain: "Deselection", code: 1,
+				userInfo: [
+					NSLocalizedDescriptionKey: String(
+						localized:
+							"The synchronization setting for this item cannot be changed, as the local copy is the only copy currently available."
+					)
+				])
+		}
+		if self.isDirectory(), let folder = self.folder {
+			let prefix = self.path().withoutEndingSlash + "/"
+			let paths = try folder.list(prefix, directories: false, recurse: true).asArray()
+			var count = 0
+			for path in paths {
+				let entry = try folder.getFileInformation(prefix + path)
+				if !entry.isDirectory() && !entry.isDeleted() {
+					count += 1
+				}
+			}
+			return String(
+				localized:
+					"This will stop synchronizing this subdirectory and remove the local copies of \(count) files. Another device appears to still have a copy of these files."
+			)
+		}
+		return String(
+			localized:
+				"This will stop synchronizing this file and remove its local copy. Another device appears to still have a copy of the file."
+		)
 	}
 
 	// Returns error message on fail
 	func setSelectedFromToggle(s: Bool) async -> String? {
 		do {
+			let isExplicitlySelected = try self.checkedIsExplicitlySelected()
 			if !self.isSelectionToggleShallowDisabled {
 				// Check some additional things
-				let isExplicitlySelected = self.isExplicitlySelected()
 				if self.isSelected() && !isExplicitlySelected {
 					// File is implicitly selected, do not allow changes
 					return String(
@@ -468,7 +545,7 @@ extension SushitrainEntry {
 						localized: "The synchronization setting for symlinks cannot be changed."
 					)
 				}
-				else if let f = self.folder, !f.isSelective() {
+				else if let f = self.folder, f.isSelective() == false {
 					return String(
 						localized: "The folder is not configured for selective synchronization."
 					)
@@ -573,7 +650,7 @@ extension SushitrainChange: @retroactive Identifiable {
 }
 
 #if os(iOS)
-	@available(iOS 16, *) struct QRScannerViewRepresentable: UIViewControllerRepresentable {
+	struct QRScannerViewRepresentable: UIViewControllerRepresentable {
 		@Binding var scannedText: String
 		@Binding var shouldStartScanning: Bool
 		var dataToScanFor: Set<DataScannerViewController.RecognizedDataType>
@@ -644,6 +721,15 @@ extension Bundle {
 		return self.infoDictionary?["CFBundleVersion"] as? String
 	}
 
+	var gitCommit: String? {
+		guard let url = self.url(forResource: "BuildInfo", withExtension: "plist"),
+			let data = try? Data(contentsOf: url),
+			let info = try? PropertyListDecoder().decode([String: String].self, from: data),
+			let commit = info["GitCommit"], !commit.isEmpty
+		else { return nil }
+		return commit
+	}
+
 }
 
 protocol Defaultable {
@@ -712,7 +798,18 @@ func openURLInSystemFilesApp(url: URL) {
 	#endif
 
 	#if os(macOS)
-		NSWorkspace.shared.activateFileViewerSelecting([url])
+		let fm = FileManager.default
+		let path = url.path(percentEncoded: false)
+		var isDirectory: ObjCBool = false
+
+		// If the path points at a directory, open a Finder window inside that directory (not selecting the directory)
+		if fm.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue {
+			NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path(percentEncoded: false))
+		}
+		else {
+			// The path likely points to a file, tell Finder to open a window selecting that file
+			NSWorkspace.shared.activateFileViewerSelecting([url])
+		}
 	#endif
 }
 
@@ -733,202 +830,6 @@ extension SushitrainCompletion: @unchecked @retroactive Sendable {}
 extension SushitrainPeer: @unchecked @retroactive Sendable {}
 extension SushitrainArchive: @unchecked @retroactive Sendable {}
 extension SushitrainMeasurement: @unchecked @retroactive Sendable {}
-
-#if os(macOS)
-	typealias UIViewRepresentable = NSViewRepresentable
-#endif
-
-struct HTTPError: LocalizedError {
-	let statusCode: Int
-
-	var errorDescription: String? {
-		switch self.statusCode {
-		case 404:
-			return String(localized: "This page could not be found")
-
-		case 401:
-			return String(localized: "To access this page you need to log in")
-
-		case 403:
-			return String(localized: "Access to this page was denied")
-
-		case 500...599:
-			return String(localized: "An error occured on the server (\(statusCode))")
-
-		default:
-			return String(localized: "HTTP error \(statusCode)")
-		}
-
-	}
-}
-
-struct WebView: UIViewRepresentable {
-	let url: URL
-	var trustFingerprints: [Data] = []
-	var cookies: [HTTPCookie] = []
-	var verticallyCenter: Bool = false
-
-	@State var isOpaque: Bool = false
-
-	@Binding var isLoading: Bool
-	@Binding var error: Error?
-
-	// With thanks to https://www.swiftyplace.com/blog/loading-a-web-view-in-swiftui-with-wkwebview
-	class WebViewCoordinator: NSObject, WKNavigationDelegate {
-		var parent: WebView
-
-		init(_ parent: WebView) {
-			self.parent = parent
-		}
-
-		func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-			parent.isLoading = true
-		}
-
-		func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async
-			-> WKNavigationResponsePolicy
-		{
-			if let response = navigationResponse.response as? HTTPURLResponse {
-				if response.statusCode != 200 {
-					Log.warn("HTTP response received: \(response.statusCode)")
-					parent.error = HTTPError(statusCode: response.statusCode)
-				}
-			}
-			return .allow
-		}
-
-		func webView(
-			_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
-			completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-		) {
-			// Trust specific (self-signed) certificates if we have fingerprints for them, and they match the server's
-			if let serverTrust = challenge.protectionSpace.serverTrust, !self.parent.trustFingerprints.isEmpty {
-				if let certChain = SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate], certChain.count == 1 {
-					let serverCertSha256Signature = certChain[0].sha256
-					if self.parent.trustFingerprints.contains(where: { $0 == serverCertSha256Signature }) {
-						Log.info("Certificate fingerprint matches: \(certChain[0].sha256.base64EncodedString())")
-						let exceptions = SecTrustCopyExceptions(serverTrust)
-						SecTrustSetExceptions(serverTrust, exceptions)
-						completionHandler(.useCredential, URLCredential(trust: serverTrust))
-						return
-					}
-					else {
-						Log.warn("No match for certificate fingerprint: \(certChain[0].sha256.base64EncodedString())")
-					}
-				}
-				else {
-					Log.warn("Received empty certificate chain")
-				}
-			}
-
-			// Just do the default validation
-			completionHandler(.performDefaultHandling, nil)
-		}
-
-		private static func verticallyCenter(_ webView: WKWebView) async throws {
-			try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(), Error>) in
-				webView.evaluateJavaScript(
-					"""
-					 (function() {
-					  document.body.style.display = "grid";
-					 })()
-					""",
-					completionHandler: { e, err in
-						if let err = err {
-							cont.resume(throwing: err)
-						}
-						else {
-							cont.resume(returning: ())
-						}
-					})
-			}
-		}
-
-		func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-			if parent.verticallyCenter {
-				Task {
-					try await Self.verticallyCenter(webView)
-					parent.isLoading = false
-				}
-			}
-			else {
-				parent.isLoading = false
-			}
-		}
-
-		func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-			Log.warn("WebView navigation failed: \(error.localizedDescription) \(parent.url)")
-			parent.isLoading = false
-			parent.error = error
-		}
-
-		func webView(
-			_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-			withError error: any Error
-		) {
-			Log.warn("WebView provisional navigation failed: \(error.localizedDescription) \(parent.url)")
-			parent.isLoading = false
-			parent.error = error
-		}
-	}
-
-	func makeCoordinator() -> WebViewCoordinator {
-		return WebViewCoordinator(self)
-	}
-
-	private var config: WKWebViewConfiguration {
-		let config = WKWebViewConfiguration()
-		config.limitsNavigationsToAppBoundDomains = false
-		for cookie in self.cookies {
-			Log.info("Adding cookie \(cookie)")
-			config.websiteDataStore.httpCookieStore.setCookie(cookie)
-		}
-		return config
-	}
-
-	#if os(iOS)
-		func makeUIView(context: Context) -> WKWebView {
-			let view = WKWebView(frame: .zero, configuration: self.config)
-			view.navigationDelegate = context.coordinator
-			view.isOpaque = self.isOpaque
-			view.scrollView.contentInsetAdjustmentBehavior = .always
-			let request = URLRequest(url: url)
-			view.load(request)
-			return view
-		}
-
-		func updateUIView(_ webView: WKWebView, context: Context) {
-			// This sometimes 'resets' the URL to the initial URL when the user has navigated.
-			// A better solution is to use .id(initialURL) on the WebView
-			// if webView.url != url {
-			// let request = URLRequest(url: url)
-			// webView.load(request)
-			// }
-		}
-	#endif
-
-	#if os(macOS)
-		func makeNSView(context: Context) -> WKWebView {
-			let view = WKWebView(frame: CGRectZero, configuration: self.config)
-			view.navigationDelegate = context.coordinator
-			view.setValue(false, forKey: "drawsBackground")
-			view.allowsMagnification = true
-			view.underPageBackgroundColor = NSColor.clear
-			let request = URLRequest(url: url)
-			view.load(request)
-			return view
-		}
-
-		func updateNSView(_ webView: WKWebView, context: Context) {
-			// This sometimes 'resets' the URL to the initial URL when the user has navigated.
-			// A better solution is to use .id(initialURL) on the WebView
-			// if webView.url != url {
-			//	let request = URLRequest(url: url)
-			//	webView.load(request)
-			// }
-		}
-	#endif
-}
 
 final class Log {
 	static func info(_ message: String) {
@@ -1144,7 +1045,7 @@ extension URL {
 	// disallow us from accessing the folder while the device is locked
 	func hasUnsupportedProtection() -> Bool {
 		#if os(iOS)
-			let unsupportedProtection: Set<URLFileProtection> = { if #available(iOS 17, *) { return [.complete, .completeWhenUserInactive] } else { return [.complete] } }()
+			let unsupportedProtection = Set<URLFileProtection>([.complete, .completeWhenUserInactive])
 		#else
 			let unsupportedProtection = Set<URLFileProtection>([.complete])
 		#endif
@@ -1169,11 +1070,11 @@ extension URL {
 
 extension FileManager {
 	nonisolated func sizeOfFolder(path: URL) async throws -> UInt {
-		let files = try self.subpathsOfDirectory(atPath: path.compatPath(percentEncoded: false))
+		let files = try self.subpathsOfDirectory(atPath: path.path(percentEncoded: false))
 		var totalSize: UInt = 0
 		for file in files {
 			let filePath = path.appendingPathComponent(file)
-			let fileDictionary = try self.attributesOfItem(atPath: filePath.compatPath(percentEncoded: false))
+			let fileDictionary = try self.attributesOfItem(atPath: filePath.path(percentEncoded: false))
 			if let size = fileDictionary[FileAttributeKey.size] as? UInt {
 				totalSize += size
 			}
@@ -1329,5 +1230,56 @@ private struct ErrorViewModifier: ViewModifier {
 extension View {
 	func errorAlert(_ errorMessage: Binding<ErrorMessage?>) -> some View {
 		modifier(ErrorViewModifier(errorMessage: errorMessage))
+	}
+}
+
+// Returns whether the device has cellular connectivity (i.e. has a modem). Currently there seems to be no reliable way
+// to detect this, so we simply return true on iOS and false on macOS. This notably returns true for iPads that have no
+// modem.
+func deviceHasCellularCapability() -> Bool {
+	#if os(macOS)
+		return false
+	#else
+		return true
+	#endif
+}
+
+extension Date {
+	var yyyyMMdd: String {
+		return self.formatted(
+			.iso8601
+				.year()
+				.month()
+				.day()
+				.dateSeparator(.omitted)
+		)
+	}
+}
+
+extension SushitrainFolder {
+	/// True for selective sync, false for all files, nil when the mode cannot be read.
+	func isSelective() -> Bool? {
+		try? checkedIsSelective()
+	}
+
+	/// Preserve the underlying access error for editors and operations that need to display it.
+	func checkedIsSelective() throws -> Bool {
+		var selective: ObjCBool = false
+		_ = try isSelective(&selective)
+		return selective.boolValue
+	}
+}
+
+extension SushitrainEntry {
+	/// True for explicitly selected, false otherwise, nil when selection cannot be read.
+	func isExplicitlySelected() -> Bool? {
+		try? checkedIsExplicitlySelected()
+	}
+
+	/// Preserve the underlying error for operations that need to report it.
+	func checkedIsExplicitlySelected() throws -> Bool {
+		var selected: ObjCBool = false
+		_ = try isExplicitlySelected(&selected)
+		return selected.boolValue
 	}
 }

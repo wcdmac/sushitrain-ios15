@@ -181,6 +181,8 @@ enum PhotoBackupProgress {
 	@AppStorage("photoSyncCategories") var categories: Set<PhotoBackupCategory> = Set([.photo, .video, .livePhoto])
 	@AppStorage("photoSyncPurgeEnabled") var purgeEnabled = false
 	@AppStorage("photoSyncPurgeAfterDays") var purgeAfterDays = 7
+	@AppStorage("photoBackupIncludeAllBurstAssets") var includeAllBurstAssets = false
+	@AppStorage("photoBackupIncludeAAESidecars") var includeAAESidecars = false
 	@AppStorage("PhotoBackupFolderStructure") var folderStructure = PhotoBackupFolderStructure.byDateAndType
 	@AppStorage("photoSyncSubdirectoryPath") var subDirectoryPath = ""
 	@AppStorage("photoSyncMaxAgeDays") var maxAgeDays = 6 * 30  // The maximum age for assets to be considered for export
@@ -222,6 +224,7 @@ enum PhotoBackupProgress {
 		let selectedAlbumID = self.selectedAlbumID
 		let selectedFolderID = self.selectedFolderID
 		let categories = self.categories
+		let includeAllBurstAssets = self.includeAllBurstAssets
 
 		// Start the actual synchronization task
 		self.photoBackupTask = Task.detached(priority: .background) {
@@ -271,32 +274,32 @@ enum PhotoBackupProgress {
 
 			// Check to see if anything changed at all
 			var onlyTheseLocalIdentifiers: Set<String>? = nil
-			if #available(iOS 16, *) {
-				let changeToken: PHPersistentChangeToken = PHPhotoLibrary.shared().currentChangeToken
-				Log.info("Current change token: \(changeToken)")
-				if let lastSuccessfulChangeToken = await self.lastSuccessfulChangeToken {
-					Log.info("Last change token: \(lastSuccessfulChangeToken)")
-					if !fullExport {
-						do {
-							let ids = try self.insertedOrUpdatedLocalIdentifiers(since: lastSuccessfulChangeToken, to: changeToken)
-							if ids.isEmpty {
-								Log.info("Nothing changed and not a full export, finishing early!")
-								DispatchQueue.main.async {
-									self.progress = .finished(savedAssets: nil, purgedAssets: nil)
-								}
-								return
+			let changeToken = PHPhotoLibrary.shared().currentChangeToken
+			Log.info("Current change token: \(changeToken)")
+			if let lastSuccessfulChangeToken = await self.lastSuccessfulChangeToken {
+				Log.info("Last change token: \(lastSuccessfulChangeToken)")
+				if !fullExport {
+					do {
+						let ids = try self.insertedOrUpdatedLocalIdentifiers(since: lastSuccessfulChangeToken, to: changeToken)
+						if ids.isEmpty {
+							// FIXME: we are skipping purge here
+							Log.info("Nothing changed and not a full export, finishing early!")
+							DispatchQueue.main.async {
+								self.progress = .finished(savedAssets: nil, purgedAssets: nil)
+								self.lastCompletedDate = Date.now.timeIntervalSinceReferenceDate
 							}
-							else {
-								onlyTheseLocalIdentifiers = ids
-							}
+							return
 						}
-						catch {
-							Log.warn("Failed to determine changed local identifiers: \(error)")
+						onlyTheseLocalIdentifiers = ids
+					}
+					catch PHPhotosError.persistentChangeTokenExpired,
+						PHPhotosError.persistentChangeDetailsUnavailable
+					{
+						Log.warn("Persistent change token expired or details unavailable; resetting the saved change token")
+						DispatchQueue.main.async {
+							self.lastSuccessfulChangeToken = nil
 						}
 					}
-				}
-				DispatchQueue.main.async {
-					self.lastSuccessfulChangeToken = changeToken
 				}
 			}
 
@@ -344,16 +347,20 @@ enum PhotoBackupProgress {
 				subDirectoryPath: subDirectoryPath,
 				fullExport: fullExport,
 				categories: categories,
+				includeAllBurstAssets: includeAllBurstAssets,
 				isInBackground: isInBackground,
 				onlyTheseLocalIdentifiers: onlyTheseLocalIdentifiers
 			)
 
-
+			// Save change token
+			DispatchQueue.main.async {
+				self.lastSuccessfulChangeToken = changeToken
+			}
 		}
 		return self.photoBackupTask
 	}
 
-	@available(iOS 16, *) private nonisolated func insertedOrUpdatedLocalIdentifiers(since: PHPersistentChangeToken, to: PHPersistentChangeToken)
+	private nonisolated func insertedOrUpdatedLocalIdentifiers(since: PHPersistentChangeToken, to: PHPersistentChangeToken)
 		throws -> Set<String>
 	{
 		// See if there are changes at all
@@ -372,7 +379,7 @@ enum PhotoBackupProgress {
 		return changedIdentifiers
 	}
 
-	@available(iOS 16, *) private var lastSuccessfulChangeToken: PHPersistentChangeToken? {
+	private var lastSuccessfulChangeToken: PHPersistentChangeToken? {
 		get {
 			let ltd = self.lastSuccessfullChangeTokenData
 			if ltd.isEmpty {
@@ -393,14 +400,8 @@ enum PhotoBackupProgress {
 		}
 	}
 
-	@available(iOS 16, *) func resetLastSuccessfulChangeToken() {
+	func resetLastSuccessfulChangeToken() {
 		self.lastSuccessfulChangeToken = nil
-	}
-
-	func compatResetChangeToken() {
-		if #available(iOS 16, *) {
-			self.lastSuccessfulChangeToken = nil
-		}
 	}
 
 	private nonisolated func backupAlbum(
@@ -411,16 +412,25 @@ enum PhotoBackupProgress {
 		subDirectoryPath: EntryPath,
 		fullExport: Bool,
 		categories: Set<PhotoBackupCategory>,
+		includeAllBurstAssets: Bool,
 		isInBackground: Bool,
 		onlyTheseLocalIdentifiers: Set<String>?
 	) async throws {
 		// Fetch assets to export
 		var cancellingError: Error? = nil
-		var options: PHFetchOptions? = nil
-		if let ids = onlyTheseLocalIdentifiers {
-			options = PHFetchOptions()
-			options!.predicate = NSPredicate(format: "localIdentifier IN %@", Array(ids))
+		let options: PHFetchOptions?
+		if includeAllBurstAssets || onlyTheseLocalIdentifiers != nil {
+			let fetchOptions = PHFetchOptions()
+			fetchOptions.includeAllBurstAssets = includeAllBurstAssets
+			if let ids = onlyTheseLocalIdentifiers {
+				fetchOptions.predicate = NSPredicate(format: "localIdentifier IN %@", Array(ids))
+			}
+			options = fetchOptions
 		}
+		else {
+			options = nil
+		}
+
 		let assets = PHAsset.fetchAssets(in: album, options: options)
 
 		// Update the progress to show the number of assets we will be exporting this time
@@ -428,6 +438,7 @@ enum PhotoBackupProgress {
 		DispatchQueue.main.async { self.progress = .exportingPhotos(index: 0, total: count, current: nil) }
 
 		// Bookkeeping
+		var resourceGroupsToExport: [(PHAsset, [(PHAssetResource, EntryPath)])] = []
 		var videosToExport: [(PHAsset, URL, EntryPath)] = []
 		var livePhotosToExport: [(PHAsset, URL, EntryPath)] = []
 		var selectPaths: [EntryPath] = []
@@ -435,12 +446,13 @@ enum PhotoBackupProgress {
 		var assetsSavedSuccessfully: [PHAsset] = []
 		let structure = await self.folderStructure
 		let purgeCutoffDate = await Date.now - Double.maximum(Double(self.purgeAfterDays), 0.0) * 86400.0
-		let isSelective = folder.isSelective()
+		let isSelective = try folder.checkedIsSelective()
 		let myShortDeviceID = appState.client.shortDeviceID()
 		let purgeEnabled = await self.purgeEnabled
 		let maxAgeInterval = TimeInterval(Double(await self.maxAgeDays) * 86400.0)
 		let timeZone = await self.timeZone
 		let livePhotoReplaceExtension = await self.livePhotoReplaceExtension
+		let includeAAESidecars = await self.includeAAESidecars
 
 		// Enumerate assets in this album and export them (or queue them for export)
 		assets.enumerateObjects { asset, index, stop in
@@ -464,7 +476,7 @@ enum PhotoBackupProgress {
 				// Determine target directory path
 				let assetDirectoryPath = asset.directoryPathInFolder(
 					structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
-				let dirInFolder = folderURL.compatAppending(path: assetDirectoryPath.pathInFolder)
+				let dirInFolder = folderURL.appending(path: assetDirectoryPath.pathInFolder, directoryHint: .isDirectory)
 				let inFolderPath = asset.pathInFolder(structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
 				Log.info("- \(inFolderPath) \(dirInFolder) \(subDirectoryPath)")
 
@@ -506,8 +518,37 @@ enum PhotoBackupProgress {
 				try FileManager.default.createDirectory(at: dirInFolder, withIntermediateDirectories: true)
 
 				// Save asset if it doesn't exist already locally
-				let fileURL = folderURL.compatAppending(path: inFolderPath.pathInFolder)
+				let fileURL = folderURL.appending(path: inFolderPath.pathInFolder, directoryHint: .notDirectory)
 				if !FileManager.default.fileExists(atPath: fileURL.path) || fullExport {
+					let resources = PHAssetResource.assetResources(for: asset)
+					let adjustment = resources.first { $0.type == .adjustmentData }
+					var exportsPhotoResources = false
+					if includeAAESidecars, let adjustment {
+						let sidecarPath = EntryPath(
+							(inFolderPath.pathInFolder as NSString).deletingPathExtension + ".AAE", isDirectory: false)
+						if asset.mediaType == .image && categories.contains(.photo) {
+							guard let original = resources.first(where: { $0.type == .photo }),
+								let edited = resources.first(where: { $0.type == .fullSizePhoto })
+							else {
+								throw CocoaError(.fileReadUnknown)
+							}
+							// Preserve the edited resource's format, but associate its name with the original.
+							let stem = (asset.originalFilename as NSString).deletingPathExtension
+							let editedStem = stem.hasPrefix("IMG_") ? "IMG_E" + String(stem.dropFirst(4)) : stem + "_edited"
+							let editedExtension = (edited.originalFilename as NSString).pathExtension
+							let originalName = asset.fileNameInFolder(structure: structure)
+							let prefix = String(originalName.dropLast(asset.originalFilename.count))
+							let editedPath = assetDirectoryPath.appending(
+								prefix + editedStem + "." + editedExtension, isDirectory: false)
+							// Publish the original last: its presence is the incremental export completion marker.
+							resourceGroupsToExport.append(
+								(asset, [(adjustment, sidecarPath), (edited, editedPath), (original, inFolderPath)]))
+							exportsPhotoResources = true
+						}
+						else if asset.mediaType == .video && categories.contains(.video) {
+							resourceGroupsToExport.append((asset, [(adjustment, sidecarPath)]))
+						}
+					}
 					// If a video: queue video export session
 					if asset.mediaType == .video {
 						if categories.contains(.video) {
@@ -516,14 +557,14 @@ enum PhotoBackupProgress {
 						}
 					}
 					else {
-						if categories.contains(.photo) {
+						if categories.contains(.photo) && !exportsPhotoResources {
 							// Save image
 							let options = PHImageRequestOptions()
 							options.isSynchronous = true
 							options.resizeMode = .none
 							options.deliveryMode = .highQualityFormat
 							options.isNetworkAccessAllowed = false
-							if #available(iOS 17, *) { options.allowSecondaryDegradedImage = false }
+							options.allowSecondaryDegradedImage = false
 							options.version = .current
 
 							PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in
@@ -536,7 +577,7 @@ enum PhotoBackupProgress {
 										if let cd = asset.creationDate {
 											try FileManager.default.setAttributes(
 												[FileAttributeKey.creationDate: cd, FileAttributeKey.modificationDate: cd],
-												ofItemAtPath: fileURL.compatPath(percentEncoded: false))
+												ofItemAtPath: fileURL.path(percentEncoded: false))
 										}
 
 										assetsSavedSuccessfully.append(asset)
@@ -564,13 +605,14 @@ enum PhotoBackupProgress {
 					let liveInFolderPath = asset.livePhotoPathInFolder(
 						structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone,
 						replaceExtension: livePhotoReplaceExtension)
-					let liveDirectoryURL = folderURL.compatAppending(
+					let liveDirectoryURL = folderURL.appending(
 						path: asset.livePhotoDirectoryPathInFolder(
 							structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone
 						)
-						.pathInFolder)
+						.pathInFolder,
+						directoryHint: .isDirectory)
 					try FileManager.default.createDirectory(at: liveDirectoryURL, withIntermediateDirectories: true)
-					let liveFileURL = folderURL.compatAppending(path: liveInFolderPath.pathInFolder)
+					let liveFileURL = folderURL.appending(path: liveInFolderPath.pathInFolder, directoryHint: .notDirectory)
 					Log.info("Found live photo \(asset.originalFilename) \(liveInFolderPath)")
 
 					if !FileManager.default.fileExists(atPath: liveFileURL.path) {
@@ -609,7 +651,7 @@ enum PhotoBackupProgress {
 		// Report error
 		if let ce = cancellingError {
 			DispatchQueue.main.async { self.progress = .error(ce.localizedDescription) }
-			return
+			throw ce
 		}
 
 		// Export videos
@@ -717,7 +759,7 @@ enum PhotoBackupProgress {
 					if let cd = asset.creationDate {
 						try FileManager.default.setAttributes(
 							[FileAttributeKey.creationDate: cd, FileAttributeKey.modificationDate: cd],
-							ofItemAtPath: destURL.compatPath(percentEncoded: false))
+							ofItemAtPath: destURL.path(percentEncoded: false))
 					}
 				}
 				catch {
@@ -726,6 +768,48 @@ enum PhotoBackupProgress {
 
 				DispatchQueue.main.async { self.progress = .exportingLivePhotos(index: idx, total: liveCount, current: nil) }
 			}
+		}
+
+		// Finish resource groups before tagging or purging originals.
+		for (asset, resources) in resourceGroupsToExport {
+			for (resource, path) in resources {
+				let destination = folderURL.appending(path: path.pathInFolder, directoryHint: .notDirectory)
+				do {
+					try Task.checkCancellation()
+					try FileManager.default.createDirectory(
+						at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+					let temporaryURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+					defer { try? FileManager.default.removeItem(at: temporaryURL) }
+					let options = PHAssetResourceRequestOptions()
+					options.isNetworkAccessAllowed = false
+					try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+						PHAssetResourceManager.default().writeData(for: resource, toFile: temporaryURL, options: options) { error in
+							if let error {
+								continuation.resume(throwing: error)
+							}
+							else {
+								continuation.resume()
+							}
+						}
+					}
+					try Data(contentsOf: temporaryURL).write(to: destination, options: .atomic)
+					if let cd = asset.creationDate {
+						try FileManager.default.setAttributes(
+							[.creationDate: cd, .modificationDate: cd], ofItemAtPath: destination.path)
+					}
+					if isSelective {
+						let paths = SushitrainNewListOfStrings()!
+						paths.append(path.pathInFolder)
+						try folder.setLocalPathsExplicitlySelected(paths)
+					}
+					selectPaths.append(path)
+				}
+				catch {
+					DispatchQueue.main.async { self.progress = .error(error.localizedDescription) }
+					throw error
+				}
+			}
+			if asset.mediaType == .image { assetsSavedSuccessfully.append(asset) }
 		}
 
 		// Select paths
@@ -944,7 +1028,7 @@ private struct EntryPath {
 	let url: URL
 
 	init(_ path: String = "", isDirectory: Bool) {
-		self.url = URL(fileURLWithPath: "/" + path, isDirectory: isDirectory)
+		self.url = URL(filePath: "/" + path, directoryHint: isDirectory ? .isDirectory : .notDirectory)
 	}
 
 	private init(url: URL) {
@@ -957,7 +1041,7 @@ private struct EntryPath {
 
 	// Absolute path, not starting with a leading '/' (as accepted by SushitrainEntry.getFileInformation).
 	var pathInFolder: String {
-		return self.url.compatPath(percentEncoded: false).withoutStartingSlash
+		return self.url.path(percentEncoded: false).withoutStartingSlash
 	}
 }
 

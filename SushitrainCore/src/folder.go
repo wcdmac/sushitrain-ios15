@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/syncthing/syncthing/lib/config"
@@ -27,7 +28,16 @@ import (
 )
 
 const (
-	ignoreFileName string = ".stignore"
+	ignoreFileName  string = ".stignore"
+	versionsDirName string = ".stversions"
+)
+
+const (
+	VersioningTypeNone      = ""
+	VersioningTypeSimple    = "simple"
+	VersioningTypeTrashcan  = "trashcan"
+	VersioningTypeStaggered = "staggered"
+	VersioningTypeExternal  = "external"
 )
 
 type CachedIgnore struct {
@@ -132,6 +142,18 @@ func (fld *Folder) Remove() error {
 		return err
 	}
 
+	if fld.IsTrashEnabled() {
+		// Stop the folder before moving its root. Keep its configuration until
+		// trashing succeeds, so failures remain visible and the user can retry.
+		if err := fld.SetPaused(true); err != nil {
+			return err
+		}
+		if err := ffs.RemoveAll(""); err != nil {
+			return fmt.Errorf("folder remains paused; could not move it to Trash: %w", err)
+		}
+		return fld.Unlink()
+	}
+
 	err = fld.Unlink()
 	if err != nil {
 		return err
@@ -188,6 +210,86 @@ func (fld *Folder) MaxConflicts() int {
 func (fld *Folder) SetMaxConflicts(mx int) error {
 	return fld.changeFolderConfiguration(func(config *config.FolderConfiguration) {
 		config.MaxConflicts = mx
+	})
+}
+
+func (fld *Folder) VersioningType() string {
+	fc := fld.folderConfiguration()
+	if fc == nil {
+		return ""
+	}
+
+	return fc.Versioning.Type
+}
+
+func (fld *Folder) VersioningParam(name string) string {
+	fc := fld.folderConfiguration()
+	if fc == nil || fc.Versioning.Params == nil {
+		return ""
+	}
+
+	return fc.Versioning.Params[name]
+}
+
+func (fld *Folder) VersioningCleanupIntervalSeconds() int {
+	fc := fld.folderConfiguration()
+	if fc == nil {
+		return 0
+	}
+
+	return fc.Versioning.CleanupIntervalS
+}
+
+func (fld *Folder) VersioningPath() string {
+	fc := fld.folderConfiguration()
+	if fc == nil || fc.Versioning.Type == "" {
+		return ""
+	}
+
+	ffs := fc.Filesystem()
+	if fc.Versioning.FSPath == "" {
+		return filepath.Join(ffs.URI(), versionsDirName)
+	}
+
+	if fc.Versioning.FSType == config.FilesystemTypeBasic {
+		path, err := fs.ExpandTilde(fc.Versioning.FSPath)
+		if err != nil {
+			path = fc.Versioning.FSPath
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(ffs.URI(), path)
+		}
+		return path
+	}
+
+	return ""
+}
+
+func (fld *Folder) SetVersioning(versioningType string, keep int, cleanoutDays int, maxAgeDays int, cleanupIntervalSeconds int) error {
+	return fld.changeFolderConfiguration(func(fc *config.FolderConfiguration) {
+		if versioningType == VersioningTypeNone {
+			fc.Versioning.Reset()
+			return
+		}
+
+		params := make(map[string]string)
+		switch versioningType {
+		case VersioningTypeSimple:
+			params["keep"] = fmt.Sprintf("%d", keep)
+			params["cleanoutDays"] = fmt.Sprintf("%d", cleanoutDays)
+		case VersioningTypeTrashcan:
+			params["cleanoutDays"] = fmt.Sprintf("%d", cleanoutDays)
+		case VersioningTypeStaggered:
+			params["maxAge"] = fmt.Sprintf("%d", maxAgeDays*24*60*60)
+		default:
+			return
+		}
+
+		fc.Versioning.Type = versioningType
+		fc.Versioning.Params = params
+		fc.Versioning.CleanupIntervalS = cleanupIntervalSeconds
+		fc.Versioning.FSPath = ""
+		fc.Versioning.FSType = config.FilesystemTypeBasic
 	})
 }
 
@@ -262,6 +364,11 @@ func flatten(entries []*model.TreeEntry, recurse bool, prefix string) []string {
 	return newEntries
 }
 
+/*
+Returns a list of paths that appear in the folder withn the given prefix, optionally also returning paths for directories,
+and optionally recursing. If recursing, the containing directory entries are guaranteed to occur in the list before their
+children entries.
+*/
 func (fld *Folder) List(prefix string, directories bool, recurse bool) (*ListOfStrings, error) {
 	entries, err := fld.listEntries(prefix, directories, recurse)
 	if err != nil {
@@ -312,6 +419,20 @@ func (fld *Folder) sharedWith() ([]protocol.DeviceID, error) {
 	}
 
 	return fc.DeviceIDs(), nil
+}
+
+func (fld *Folder) IsSharedWithDeviceID(deviceID string) bool {
+	devIDs, err := fld.sharedWith()
+	if err != nil {
+		return false
+	}
+
+	for _, devID := range devIDs {
+		if devID.String() == deviceID {
+			return true
+		}
+	}
+	return false
 }
 
 func (fld *Folder) SharedWithDeviceIDs() *ListOfStrings {
@@ -379,6 +500,20 @@ func (fld *Folder) ConnectedPeerCount() int {
 	return connected
 }
 
+func (fld *Folder) Group() string {
+	fc := fld.folderConfiguration()
+	if fc == nil {
+		return ""
+	}
+	return fc.Group
+}
+
+func (fld *Folder) SetGroup(group string) error {
+	return fld.changeFolderConfiguration(func(config *config.FolderConfiguration) {
+		config.Group = group
+	})
+}
+
 func (fld *Folder) Label() string {
 	fc := fld.folderConfiguration()
 	if fc == nil {
@@ -426,7 +561,7 @@ func (fld *Folder) SetSelective(selective bool) error {
 }
 
 // This deselects all files, but (importantly) keeps global ignore patterns
-func (fld *Folder) ClearSelection() error {
+func (fld *Folder) ClearSelection(keepLastCopy bool) error {
 	_, err := fld.changeSelection(func(selection *selection) error {
 		if !selection.isSelectiveIgnore() {
 			return errors.New("folder is not a selective sync folder")
@@ -443,7 +578,7 @@ func (fld *Folder) ClearSelection() error {
 		return err
 	}
 
-	return fld.CleanSelection()
+	return fld.CleanSelection(keepLastCopy)
 }
 
 func (fld *Folder) SelectedPaths(onlyExisting bool) (*ListOfStrings, error) {
@@ -555,29 +690,24 @@ func (fld *Folder) SetFolderType(folderType string) error {
 	})
 }
 
-func (fld *Folder) IsSelective() bool {
-	if fld.client.app == nil || fld.client.app.Internals == nil {
-		return false
+// IsSelective reports whether the folder is selective, or an error if its mode is unknown.
+func (fld *Folder) IsSelective() (bool, error) {
+	if fld.client == nil || fld.client.app == nil || fld.client.app.Internals == nil {
+		return false, errNoClient
 	}
-
 	fc := fld.folderConfiguration()
 	if fc == nil {
-		return false
+		return false, errors.New("folder does not exist")
 	}
-
-	// Send-only and receive-encrypted folders cannot be selective. For receive-encrypted folders, the ignore file is
-	// ignored. Send-only folders can still have the '*' in the ignore file, but we refuse to do our selective magic.
+	// These folder types never apply selective synchronization.
 	if fc.Type == config.FolderTypeSendOnly || fc.Type == config.FolderTypeReceiveEncrypted {
-		return false
+		return false, nil
 	}
-
 	ignores, err := fld.loadIgnores()
 	if err != nil {
-		slog.Warn("error loading ignore file", "error", err.Error())
-		return false
+		return false, err
 	}
-
-	return newSelection(ignores.Lines()).isSelectiveIgnore()
+	return newSelection(ignores.Lines()).isSelectiveIgnore(), nil
 }
 
 func (fld *Folder) LocalNativePath() (string, error) {
@@ -600,25 +730,46 @@ func (fld *Folder) loadIgnores() (*ignore.Matcher, error) {
 		return nil, errors.New("folder does not exist")
 	}
 
-	ffs := cfg.Filesystem()
+	return loadIgnoreMatcher(cfg.Filesystem(), &fld.cachedIgnore)
+}
+
+func loadIgnoreMatcher(ffs fs.Filesystem, cache *CachedIgnore) (*ignore.Matcher, error) {
 	stat, statErr := ffs.Lstat(ignoreFileName)
-
-	// If we have a matcher cached and the 'last modified time' matches, assume it's the same
-	if fld.cachedIgnore.matcher != nil && !fld.cachedIgnore.modTime.IsZero() && statErr == nil {
-		if stat.ModTime().Equal(fld.cachedIgnore.modTime) {
-			return fld.cachedIgnore.matcher, nil
+	if statErr != nil && !fs.IsNotExist(statErr) {
+		return nil, statErr
+	}
+	// Metadata can remain readable after permission to open the file is revoked.
+	if cache.matcher != nil && statErr == nil && !cache.modTime.IsZero() && stat.ModTime().Equal(cache.modTime) {
+		file, err := ffs.OpenFile(ignoreFileName, fs.OptReadOnly|fs.OptFollow, 0o666)
+		if err != nil {
+			return nil, err
 		}
+		if err := file.Close(); err != nil {
+			return nil, err
+		}
+		return cache.matcher, nil
 	}
 
-	ignores := ignore.New(cfg.Filesystem(), ignore.WithCache(false))
-	if err := ignores.Load(ignoreFileName); err != nil && !fs.IsNotExist(err) {
-		return nil, err
+	ignores := ignore.New(ffs)
+	if err := ignores.Load(ignoreFileName); err != nil {
+		if !fs.IsNotExist(err) {
+			return nil, err
+		}
+		// ENOENT can mean the root is missing, not just the ignore file.
+		if _, rootErr := ffs.DirNames("."); rootErr != nil {
+			return nil, fmt.Errorf("cannot read folder root: %w", rootErr)
+		}
+		// Only forgive absence of the top-level ignore file, never a load error
+		// for a file that exists (for example a missing include or dangling link).
+		if _, checkErr := ffs.Lstat(ignoreFileName); !fs.IsNotExist(checkErr) {
+			return nil, err
+		}
+		*cache = CachedIgnore{}
+		return ignores, nil
 	}
-
-	// Save to cache
 	if statErr == nil {
-		fld.cachedIgnore.modTime = stat.ModTime()
-		fld.cachedIgnore.matcher = ignores
+		cache.modTime = stat.ModTime()
+		cache.matcher = ignores
 	}
 	return ignores, nil
 }
@@ -648,6 +799,10 @@ func (fld *Folder) extraneousFiles(stopAtOne bool) (*ListOfStrings, error) {
 		return nil, err
 	}
 
+	return fld.client.extraneousFiles(cfg.Filesystem(), ignores, cfg.MarkerName, stopAtOne)
+}
+
+func (clt *Client) extraneousFiles(ffs fs.Filesystem, ignores *ignore.Matcher, markerName string, stopAtOne bool) (*ListOfStrings, error) {
 	selection := newSelection(ignores.Lines())
 
 	// Can't have extraneous files when you are not a selective ignore folder
@@ -663,11 +818,19 @@ func (fld *Folder) extraneousFiles(stopAtOne bool) (*ListOfStrings, error) {
 	}
 
 	extraFiles := make([]string, 0)
-	ffs := fld.folderConfiguration().Filesystem()
 	foundOneError := errors.New("found one")
 	err = ffs.Walk("", func(path string, info fs.FileInfo, err error) error {
 		if err != nil {
 			slog.Error("walking", "path", path, "error", err)
+			return nil
+		}
+
+		// Never report Syncthing's private files, or descend into private directories.
+		isMarker := markerName != "" && (path == markerName || strings.HasPrefix(path, markerName+string(filepath.Separator)))
+		if fs.IsInternal(path) || fs.IsTemporary(path) || isMarker {
+			if info.IsDir() {
+				return fs.SkipDir
+			}
 			return nil
 		}
 
@@ -676,21 +839,8 @@ func (fld *Folder) extraneousFiles(stopAtOne bool) (*ListOfStrings, error) {
 			return nil
 		}
 
-		// Ignore Syncthing internal and temporary files at all times
-		if strings.HasPrefix(filepath.Base(path), fs.UnixTempPrefix) {
-			return nil
-		}
-
-		// Ignore the folder marker
-		if strings.HasPrefix(path, cfg.MarkerName) {
-			return nil
-		}
-		if path == ignoreFileName {
-			return nil
-		}
-
 		// Ignore whatever is on the 'extraneous ignore' list (used to ignore .DS_Store and similar)
-		if fld.client.isExtraneousIgnored(filepath.Base(path)) {
+		if clt.isExtraneousIgnored(filepath.Base(path)) {
 			return nil
 		}
 
@@ -720,8 +870,9 @@ func (fld *Folder) extraneousFiles(stopAtOne bool) (*ListOfStrings, error) {
 	return &list, nil
 }
 
-// Remove ignored files from the local working copy
-func (fld *Folder) CleanSelection() error {
+// Remove ignored files from the local working copy. When keepLastCopy is true,
+// only remove files that a connected peer can supply in full.
+func (fld *Folder) CleanSelection(keepLastCopy bool) error {
 	return fld.whilePaused(func() error {
 		// Make sure the initial scan has finished (ScanFolders is blocking)
 		fld.client.app.Internals.ScanFolderSubdirs(fld.FolderID, []string{""})
@@ -730,33 +881,88 @@ func (fld *Folder) CleanSelection() error {
 		if cfg == nil {
 			return errors.New("folder does not exist")
 		}
-
 		ignores, err := fld.loadIgnores()
 		if err != nil {
 			return err
 		}
-
-		fc := fld.folderConfiguration()
-		if fc == nil {
-			return errors.New("folder does not exist")
-		}
-		ffs := fc.Filesystem()
-		return ffs.Walk("", func(path string, info fs.FileInfo, err error) error {
-			if strings.HasPrefix(path, cfg.MarkerName) {
-				return nil
+		return cleanSelection(cfg.Filesystem(), ignores, cfg.MarkerName, keepLastCopy, func(path string) (bool, error) {
+			entry, err := fld.GetFileInformation(path)
+			if err != nil {
+				return false, err
 			}
-			if path == ignoreFileName {
-				return nil
+			if entry == nil || entry.IsDeleted() {
+				return false, nil
 			}
-
-			// Check ignore status
-			result := ignores.Match(path)
-			if result.IsIgnored() {
-				return ffs.RemoveAll(path)
+			peers, err := entry.PeersWithFullCopy()
+			if err != nil {
+				return false, err
 			}
-			return nil
+			return peers.Count() > 0, nil
 		})
 	})
+}
+
+func cleanSelection(ffs fs.Filesystem, ignores *ignore.Matcher, markerName string, keepLastCopy bool, hasPeerCopy func(string) (bool, error)) error {
+	var files, directories []string
+	err := ffs.Walk("", func(path string, info fs.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == "." || path == "" {
+			return nil
+		}
+		if fs.IsInternal(path) || path == ignoreFileName || (markerName != "" && strings.HasPrefix(path, markerName)) {
+			if info.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !ignores.Match(path).IsIgnored() {
+			return nil
+		}
+		// Never remove directories recursively: every child needs its own check,
+		// including local files absent from the global index.
+		if info.IsDir() {
+			directories = append(directories, path)
+			return nil
+		}
+		if keepLastCopy {
+			available, err := hasPeerCopy(path)
+			if err != nil {
+				return err
+			}
+			if !available {
+				return nil
+			}
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, path := range files {
+		if err := ffs.Remove(path); err != nil && !fs.IsNotExist(err) {
+			return err
+		}
+	}
+	sort.Strings(directories)
+	slices.Reverse(directories)
+	for _, path := range directories {
+		children, err := ffs.DirNames(path)
+		if fs.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(children) == 0 {
+			if err := ffs.Remove(path); err != nil && !fs.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func deleteEmptyParentDirectories(ffs fs.Filesystem, path string) {
@@ -800,25 +1006,17 @@ func (fld *Folder) RemoveSuperfluousSelectionEntries() error {
 
 	// Enumerate selection entries, find out if we need them
 	selection.filterSelectedPaths(func(path string) bool {
-		// Find entry
-		entry, err := fld.GetFileInformation(path)
-		if err != nil || entry == nil {
-			slog.Info("entry not found", "path", path, "cause", err)
-			return false
-		}
-
-		// If this entry exists on disk, don't change anything
-		nativeFilename := osutil.NativeFilename(path)
-		_, err = ffs.Stat(nativeFilename)
-		if err == nil {
-			slog.Info("entry exists, keeping", "nativeFileName", nativeFilename)
+		superfluous, err := isSelectionSuperfluous(ffs, path, func(path string) (protocol.FileInfo, bool, error) {
+			return fld.client.app.Internals.GlobalFileInfo(fld.FolderID, path)
+		})
+		if err != nil {
+			slog.Warn("cannot determine whether selection is superfluous, keeping it", "path", path, "cause", err)
 			return true
 		}
-
-		// Only keep files that we can find a global entry for, and never delete if we still have a local entry
-		keep := (err == nil && entry != nil && !entry.IsDeleted()) || (entry != nil && entry.IsLocallyPresent())
-		slog.Info("keep selected", "path", path, "keep", keep, "error", err, "isDeleted", entry != nil && entry.IsDeleted(), "isLocallyPresent", entry != nil && entry.IsLocallyPresent())
-		return keep
+		if superfluous {
+			slog.Info("removing selection of item deleted on other devices", "path", path)
+		}
+		return !superfluous
 	})
 
 	// Save new ignores (this triggers a reload of ignores and eventually a scan)
@@ -830,9 +1028,32 @@ func (fld *Folder) RemoveSuperfluousSelectionEntries() error {
 	return nil
 }
 
+// Returns whether the selection of `path` can be removed: only when the item was deleted on other devices and has no
+// local copy. A selected item that has not been downloaded yet is kept, and so is a path that is missing from the
+// global index, because the index from peers may not have arrived yet (for example right after adding the folder).
+func isSelectionSuperfluous(ffs fs.Filesystem, path string, globalFileInfo func(string) (protocol.FileInfo, bool, error)) (bool, error) {
+	_, err := ffs.Lstat(osutil.NativeFilename(path))
+	if err == nil {
+		return false, nil
+	}
+	if !fs.IsNotExist(err) {
+		return false, err
+	}
+
+	info, ok, err := globalFileInfo(path)
+	if err != nil {
+		return false, err
+	}
+	return ok && info.IsDeleted(), nil
+}
+
 // Remove empty, ignored directories that exist locally in selective folders
 func (fld *Folder) RemoveSuperfluousSubdirectories() error {
-	if !fld.IsSelective() {
+	selective, err := fld.IsSelective()
+	if err != nil {
+		return err
+	}
+	if !selective {
 		return errors.New("Folder is not selective")
 	}
 
@@ -854,18 +1075,18 @@ func (fld *Folder) removeRedundantChildren(ffs fs.Filesystem, path string, direc
 			return err
 		}
 
-		slog.Info("remove redundant children", "childPath", path)
+		slog.Debug("remove redundant children", "childPath", childPath)
 
 		// Leave internal files alone
 		if fs.IsInternal(childPath) || childPath == ignoreFileName {
-			slog.Info("remove redundant children skip, is internal", "childPath", childPath)
+			slog.Debug("remove redundant children skip, is internal", "childPath", childPath)
 			return nil
 		}
 
 		// Delete items that match the 'extraneous ignore' list (used to ignore .DS_Store and similar)
 		// *also* when directoriesAndAlwaysIgnoredOnly is set!
 		if fld.client.isExtraneousIgnored(filepath.Base(childPath)) {
-			slog.Info("ignoring always ignored extraneous file", "childPath", childPath, "base", filepath.Base(childPath))
+			slog.Info("deleting always ignored extraneous file", "childPath", childPath, "base", filepath.Base(childPath))
 			toDelete = append(toDelete, childPath)
 			return nil
 		}
@@ -888,6 +1109,18 @@ func (fld *Folder) removeRedundantChildren(ffs fs.Filesystem, path string, direc
 					return nil
 				}
 
+				if info.IsRegular() {
+					// The global entry may lag behind the file on disk (e.g. an edit that was not scanned yet)
+					redundant, err := fld.isLocalCopyRedundant(ffs, childPath)
+					if err != nil {
+						return err
+					}
+					if redundant {
+						toDelete = append(toDelete, childPath)
+					}
+					return nil
+				}
+
 				lst, err := entry.PeersWithFullCopy()
 				if err != nil {
 					return err
@@ -897,6 +1130,7 @@ func (fld *Folder) removeRedundantChildren(ffs fs.Filesystem, path string, direc
 					toDelete = append(toDelete, childPath)
 				} else {
 					// File is not available elsewhere, skip it
+					slog.Info("refusing to delete file because there are no peers with a full copy", "path", childPath)
 				}
 			}
 		}
@@ -911,14 +1145,24 @@ func (fld *Folder) removeRedundantChildren(ffs fs.Filesystem, path string, direc
 	sort.Strings(toDelete)
 	slices.Reverse(toDelete)
 
-	slog.Info("delete", "toDelete", toDelete)
+	slog.Info("delete", "toDeleteLen", len(toDelete))
 
+	var deletionErrors []error
 	for _, delPath := range toDelete {
-		// Swallow delete errors. Parent directories may have been removed before we get to them
-		_ = ffs.Remove(delPath)
+		err = ffs.Remove(delPath)
+		if err != nil && !fs.IsNotExist(err) {
+			// Nonempty directories contain children deliberately retained above.
+			// Do not suppress the same error from trashing a file (e.g. a collision).
+			if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
+				if info, statErr := ffs.Lstat(delPath); statErr == nil && info.IsDir() {
+					continue
+				}
+			}
+			deletionErrors = append(deletionErrors, fmt.Errorf("remove %q: %w", delPath, err))
+		}
 		deleteEmptyParentDirectories(ffs, delPath)
 	}
-	return nil
+	return errors.Join(deletionErrors...)
 }
 
 // If `path` points to a file, remove it. If `path` points to a subdirectory, delete children that we are reasonably sure
@@ -937,6 +1181,15 @@ func (fld *Folder) deleteLocalFileAndRedundantChildren(path string) error {
 		if err != nil {
 			return err
 		}
+	} else if stat.IsRegular() {
+		// The selection was checked before the ignore file changed, but the file may have been modified since
+		redundant, err := fld.isLocalCopyRedundant(ffs, path)
+		if err != nil {
+			return err
+		}
+		if !redundant {
+			return errLocalCopyNotRedundant
+		}
 	}
 
 	err = ffs.Remove(path)
@@ -946,6 +1199,107 @@ func (fld *Folder) deleteLocalFileAndRedundantChildren(path string) error {
 
 	deleteEmptyParentDirectories(ffs, path)
 	return nil
+}
+
+var errLocalCopyNotRedundant = errors.New("the local copy differs from the version known to other devices, or no connected device has that version in full")
+
+// Reports whether the file on disk is the current global version, using the same size and modification time
+// comparison the Syncthing scanner uses to decide that a file has not changed.
+func localCopyMatchesGlobal(local fs.FileInfo, global protocol.FileInfo, modTimeWindow time.Duration) bool {
+	if !local.IsRegular() || global.IsDeleted() || global.IsInvalid() || global.IsDirectory() || global.IsSymlink() {
+		return false
+	}
+	return local.Size() == global.Size && protocol.ModTimeEqual(local.ModTime(), global.ModTime(), modTimeWindow)
+}
+
+// Reports whether the local copy of a file or symlink can be removed without losing data: the file on disk must be
+// the current global version, and a connected peer must have that version in full. A local edit that has not been
+// scanned yet does not match the global version, and a scanned local edit is not available on any peer.
+func (fld *Folder) isLocalCopyRedundant(ffs fs.Filesystem, path string) (bool, error) {
+	local, err := ffs.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	cfg := fld.folderConfiguration()
+	if cfg == nil {
+		return false, errors.New("folder does not exist")
+	}
+	entry, err := fld.GetFileInformation(path)
+	if err != nil {
+		return false, err
+	}
+	matchesGlobal := entry != nil && localCopyMatchesGlobal(local, entry.info, cfg.ModTimeWindow())
+	if local.IsSymlink() && entry != nil && entry.info.IsSymlink() && !entry.info.IsDeleted() && !entry.info.IsInvalid() {
+		target, err := ffs.ReadSymlink(path)
+		if err != nil {
+			return false, err
+		}
+		matchesGlobal = target == string(entry.info.SymlinkTarget)
+	}
+	if !matchesGlobal {
+		slog.Info("refusing to delete file because the local copy is not the global version", "path", path)
+		return false, nil
+	}
+	peers, err := entry.PeersWithFullCopy()
+	if err != nil {
+		return false, err
+	}
+	if peers.Count() == 0 {
+		slog.Info("refusing to delete file because there are no peers with a full copy", "path", path)
+		return false, nil
+	}
+	return true, nil
+}
+
+// Returns the requested selection changes without the deselections of local files that cannot be removed safely.
+// Those files stay selected, so local changes keep synchronizing. A directory is refused as a whole if any
+// descendant cannot be removed safely; checking only during deletion would leave retained children ignored.
+func withoutUnsafeDeselections(ffs fs.Filesystem, paths map[string]bool, isRedundant func(fs.Filesystem, string) (bool, error)) (map[string]bool, []error) {
+	allowed := make(map[string]bool, len(paths))
+	var refused []error
+	for path, selected := range paths {
+		if !selected {
+			info, err := ffs.Lstat(path)
+			if err != nil && !fs.IsNotExist(err) {
+				refused = append(refused, fmt.Errorf("not deselecting %q: %w", path, err))
+				continue
+			}
+			if err == nil {
+				checkFile := func(filePath string) error {
+					redundant, err := isRedundant(ffs, filePath)
+					if err != nil {
+						return err
+					}
+					if !redundant {
+						return errLocalCopyNotRedundant
+					}
+					return nil
+				}
+				if info.IsDir() {
+					err = ffs.Walk(path, func(childPath string, childInfo fs.FileInfo, walkErr error) error {
+						if walkErr != nil {
+							return walkErr
+						}
+						if childInfo.IsDir() {
+							return nil
+						}
+						if err := checkFile(childPath); err != nil {
+							return fmt.Errorf("the subdirectory contains a file that cannot be safely removed (%q): %w", childPath, err)
+						}
+						return nil
+					})
+				} else if info.IsRegular() {
+					err = checkFile(path)
+				}
+				if err != nil {
+					refused = append(refused, fmt.Errorf("not deselecting %q: %w", path, err))
+					continue
+				}
+			}
+		}
+		allowed[path] = selected
+	}
+	return allowed, refused
 }
 
 func (fld *Folder) reloadIgnores() error {
@@ -985,6 +1339,17 @@ func (fld *Folder) IgnoreLines() (*ListOfStrings, error) {
 
 // This overwrites the ignore file with the selected lines. Note that this should not be used on selective folders
 func (fld *Folder) SetIgnoreLines(lines *ListOfStrings) error {
+	selective, modeErr := fld.IsSelective()
+	if modeErr != nil {
+		return modeErr
+	}
+	if selective {
+		return errors.New("use selective ignore settings for a selective folder")
+	}
+	if _, err := fld.loadIgnores(); err != nil {
+		return err
+	}
+
 	slog.Info("set ignore", "lines", len(lines.data))
 	fld.cachedIgnore.matcher = nil // Purge our cache
 
@@ -1106,6 +1471,23 @@ func (fld *Folder) setExplicitlySelected(paths map[string]bool) error {
 		}
 	}
 
+	// Check deselected files before the ignore file changes: once a file is ignored, its local changes no longer
+	// synchronize, so a file that cannot be removed safely must stay selected.
+	cfg := fld.folderConfiguration()
+	if cfg == nil {
+		return errors.New("folder does not exist")
+	}
+	paths, refused := withoutUnsafeDeselections(cfg.Filesystem(), paths, func(ffs fs.Filesystem, path string) (bool, error) {
+		// These files (e.g. .DS_Store) are also removed unconditionally by removeRedundantChildren.
+		if fld.client.isExtraneousIgnored(filepath.Base(path)) {
+			return true, nil
+		}
+		return fld.isLocalCopyRedundant(ffs, path)
+	})
+	if len(paths) == 0 {
+		return errors.Join(refused...)
+	}
+
 	ignores, err := fld.changeSelection(func(selection *selection) error {
 		if !selection.isSelectiveIgnore() {
 			return errors.New("folder is not a selective folder")
@@ -1120,20 +1502,23 @@ func (fld *Folder) setExplicitlySelected(paths map[string]bool) error {
 	}
 
 	// Delete local files that are not selected anymore
+	deletionErrors := refused
 	for path, selected := range paths {
 		if !selected {
 			// Check if not still implicitly selected
 			res := ignores.Match(path)
 			if res == ignoreresult.Ignored || res == ignoreresult.IgnoreAndSkip {
 				slog.Info("deleting local deselected", "path", path)
-				fld.deleteLocalFileAndRedundantChildren(path)
+				if err := fld.deleteLocalFileAndRedundantChildren(path); err != nil && !fs.IsNotExist(err) {
+					deletionErrors = append(deletionErrors, fmt.Errorf("deselected %q but could not remove its local copy: %w", path, err))
+				}
 			} else {
 				slog.Info("not deleting local deselected file, it apparently was reselected", "path", path, "ignoreResult", res)
 			}
 		}
 	}
 
-	return nil
+	return errors.Join(deletionErrors...)
 }
 
 func (fld *Folder) SetLocalPathsExplicitlySelected(paths *ListOfStrings) error {

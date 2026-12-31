@@ -196,8 +196,8 @@ struct EntryInfoView: View {
 
 			.toolbar {
 				// Next/previous buttons
-				if let selfIndex = selfIndex, let siblings = siblings {
-					ToolbarItemGroup(placement: .navigation) {
+				ToolbarItemGroup(placement: .navigation) {
+					if let selfIndex = selfIndex, let siblings = siblings {
 						Button("Previous", systemImage: "chevron.up") { next(-1) }.keyboardShortcut(KeyEquivalent.upArrow)  // Cmd-up
 							.disabled(selfIndex < 1)
 
@@ -894,7 +894,7 @@ struct FileSharingLinksView: View {
 					}.buttonStyle(.link)
 				#endif
 			}.task { await self.update() }
-				.onChange(of: entry) { Task { await self.update() } }
+				.onChange(of: entry) { _, _ in Task { await self.update() } }
 		}
 	}
 }

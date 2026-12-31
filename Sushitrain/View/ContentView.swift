@@ -59,7 +59,7 @@ extension EnvironmentValues {
 	}
 
 	private struct NavigateToKey: EnvironmentKey {
-		static let defaultValue = NavigateToAction(action: { _ in })
+		nonisolated(unsafe) static let defaultValue = NavigateToAction(action: { _ in })
 	}
 }
 
@@ -302,7 +302,7 @@ private struct ContentView: View {
 				}
 			}
 		#endif
-		.onChange(of: scenePhase) { newPhase in
+		.onChange(of: scenePhase) { oldPhase, newPhase in
 			self.appState.onScenePhaseChange(from: oldPhase, to: newPhase)
 
 			#if os(iOS)
@@ -447,8 +447,8 @@ private struct ContentView: View {
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
-			.toolbar {
-				if inSheet {
+			.compatIf(inSheet) { view in
+				view.toolbar {
 					SheetButton(role: .done) {
 						showSearchSheet = false
 					}

@@ -246,7 +246,7 @@ struct PhotoBackupSettingsView: View {
 
 				Text("Example file location in folder: ")
 					+ Text("\(photoBackup.subDirectoryPath)/\(photoBackup.folderStructure.examplePath)")
-					.compatMonospaced()
+					.font(.system(.body, design: .monospaced))
 
 			} footer: {
 				Text(
@@ -518,14 +518,14 @@ struct PhotoBackupTimeZoneView: View {
 	var body: some View {
 		Picker("Use time zone", selection: $timeZone) {
 			Text("Current").tag(PhotoBackupTimeZone.current)
-			Text("GMT").tag(PhotoBackupTimeZone.specific(timeZone: TimeZone.gmt.identifier))
-			if localTimeZone.identifier != TimeZone.gmt.identifier {
+			Text("GMT").tag(PhotoBackupTimeZone.specific(timeZone: "GMT"))
+			if localTimeZone.identifier != "GMT" {
 				Text(localTimeZone.description).tag(PhotoBackupTimeZone.specific(timeZone: localTimeZone.identifier))
 			}
 
 			// Keep a saved time zone selectable after the device moves to another time zone.
 			if case .specific(timeZone: let identifier) = timeZone,
-				identifier != TimeZone.gmt.identifier, identifier != localTimeZone.identifier
+				identifier != "GMT", identifier != localTimeZone.identifier
 			{
 				Text(identifier).tag(PhotoBackupTimeZone.specific(timeZone: identifier))
 			}

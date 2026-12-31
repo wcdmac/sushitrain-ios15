@@ -69,7 +69,7 @@ private struct AddressView: View {
 		nonmutating set {
 			switch self.addressType {
 			case .stun:
-				if let h = newValue?.host() {
+				if let h = newValue?.host {
 					if let p = newValue?.port {
 						self.address = "\(h):\(p)"
 					}

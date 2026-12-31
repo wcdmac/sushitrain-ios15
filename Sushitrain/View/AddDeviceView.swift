@@ -30,7 +30,7 @@ struct AddDeviceView: View {
 						IdenticonView(deviceID: deviceID).frame(width: 50)
 
 						TextField(
-							"", text: $deviceID, prompt: Text("XXXX-XXXX"), axis: .vertical
+							"", text: $deviceID, prompt: Text("XXXX-XXXX")
 						)
 						.focused($idFieldFocus)
 						#if os(iOS)
@@ -41,7 +41,8 @@ struct AddDeviceView: View {
 					}
 
 					#if os(iOS)
-						if DataScannerViewController.isSupported
+						if #available(iOS 16, *),
+							DataScannerViewController.isSupported
 							&& DataScannerViewController.isAvailable
 						{
 							Button("Scan using camera...", systemImage: "qrcode") {
@@ -62,7 +63,8 @@ struct AddDeviceView: View {
 				.sheet(
 					isPresented: $showQRScanner,
 					content: {
-						if DataScannerViewController.isSupported
+						if #available(iOS 16, *),
+							DataScannerViewController.isSupported
 							&& DataScannerViewController.isAvailable
 						{
 							CompatNavigationStack {

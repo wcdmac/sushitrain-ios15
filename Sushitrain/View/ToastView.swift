@@ -46,7 +46,7 @@ extension EnvironmentValues {
 	}
 
 	private struct ShowToastKey: EnvironmentKey {
-		static let defaultValue = ShowToastAction(action: { _ in })
+		nonisolated(unsafe) static let defaultValue = ShowToastAction(action: { _ in })
 	}
 }
 
@@ -106,11 +106,11 @@ private struct GlassyToastView: View {
 		else {
 			#if os(iOS)
 				ToastView(toast: toast)
-					.shadow(color: Color(Color.black.opacity(0.08)), radius: 8, x: 0, y: 4)
+					.shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
 					.background(Color(colorScheme == .dark ? UIColor.secondarySystemBackground : UIColor.systemBackground))
 			#else
 				ToastView(toast: toast)
-					.shadow(color: Color(Color.black.opacity(0.08)), radius: 8, x: 0, y: 4)
+					.shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
 					.background(Color(NSColor.windowBackgroundColor))
 			#endif
 		}

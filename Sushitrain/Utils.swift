@@ -650,6 +650,7 @@ extension SushitrainChange: @retroactive Identifiable {
 }
 
 #if os(iOS)
+	@available(iOS 16, *)
 	struct QRScannerViewRepresentable: UIViewControllerRepresentable {
 		@Binding var scannedText: String
 		@Binding var shouldStartScanning: Bool
@@ -1045,7 +1046,7 @@ extension URL {
 	// disallow us from accessing the folder while the device is locked
 	func hasUnsupportedProtection() -> Bool {
 		#if os(iOS)
-			let unsupportedProtection = Set<URLFileProtection>([.complete, .completeWhenUserInactive])
+			let unsupportedProtection = Set<URLFileProtection>([.complete])
 		#else
 			let unsupportedProtection = Set<URLFileProtection>([.complete])
 		#endif

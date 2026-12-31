@@ -667,7 +667,7 @@ struct TroubleshootingView: View {
 		self.hasLegacyDatabase = appState.client.hasLegacyDatabase()
 		self.hasMigratedLegacyDatabase = appState.client.hasMigratedLegacyDatabase()
 
-		let path = SushitrainApp.configDirectoryURL().compatAppending(path: "index-v2", directoryHint: .isDirectory)
+		let path = SushitrainApp.configDirectoryURL().compatAppending(path: "index-v2")
 		do {
 			// Calculate database size
 			let fileManager = FileManager.default

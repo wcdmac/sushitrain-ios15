@@ -46,7 +46,6 @@ import SwiftUI
 					}
 				}
 				.statusBar(hidden: true)
-				.persistentSystemOverlays(.hidden)
 				.onTapGesture {
 					isPresented = false
 				}
@@ -145,9 +144,13 @@ private struct OverallDownloadProgressView: View {
 				if speed > 0 && diffTime > 0 {
 					Text("\(formatter.string(fromByteCount: speed))/s")
 						.foregroundStyle(.green)
-					let secondsToGo = Duration(
-						secondsComponent: (progress.bytesTotal - progress.bytesDone) / speed, attosecondsComponent: 0)
-					let secondsToGoFormatted: String = secondsToGo.formatted(.time(pattern: .hourMinuteSecond(padHourToLength: 0)))
+					let secondsToGoInterval = TimeInterval((progress.bytesTotal - progress.bytesDone) / speed)
+					let secondsToGoFormatted: String = {
+						let formatter = DateComponentsFormatter()
+						formatter.allowedUnits = [.hour, .minute, .second]
+						formatter.unitsStyle = .abbreviated
+						return formatter.string(from: secondsToGoInterval) ?? ""
+					}()
 					Text(secondsToGoFormatted).foregroundStyle(.green)
 				}
 				else {

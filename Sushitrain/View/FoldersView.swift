@@ -108,28 +108,36 @@ private struct FoldersSection: View {
 	var editSettings: ((SushitrainFolder) -> Void)? = nil
 	@ObservedObject var userSettings: AppUserSettings
 
-	@State private var isExpanded: Bool = true
+
+	@ViewBuilder private func folderLabel(_ folder: SushitrainFolder) -> some View {
+		if folder.isPaused() {
+			Label(folder.displayName, systemImage: folder.systemImage)
+				.foregroundStyle(.gray)
+		}
+		else {
+			HStack {
+				Label(folder.displayName, systemImage: folder.systemImage)
+				if !folder.isPhotoFolder {
+					Spacer()
+					FolderMetricView(metric: self.userSettings.viewMetric, folder: folder)
+				}
+			}
+		}
+	}
 
 	var body: some View {
 		let visibleFolders = userSettings.hideHiddenFolders ? folders.filter { $0.isHidden != true } : folders
 		if !visibleFolders.isEmpty {
-			Section(isExpanded: $isExpanded) {
+			Section {
 				ForEach(visibleFolders, id: \.self.folderID) { (folder: SushitrainFolder) in
-					NavigationLink(value: Route.folder(folderID: folder.folderID, prefix: nil)) {
-						if folder.isPaused() {
-							Label(folder.displayName, systemImage: folder.systemImage)
-								.foregroundStyle(.gray)
+					if #available(iOS 16, *) {
+						NavigationLink(value: Route.folder(folderID: folder.folderID, prefix: nil)) {
+							self.folderLabel(folder)
 						}
-						else {
-							HStack {
-								Label(folder.displayName, systemImage: folder.systemImage)
-								if !folder.isPhotoFolder {
-									Spacer()
-									FolderMetricView(
-										metric: self.userSettings.viewMetric, folder: folder
-									)
-								}
-							}
+					}
+					else {
+						NavigationLink(destination: RouteView(route: .folder(folderID: folder.folderID, prefix: nil))) {
+							self.folderLabel(folder)
 						}
 					}
 					.contextMenu {
@@ -187,12 +195,21 @@ struct FoldersList: View {
 		List(selection: selection) {
 			if self.showStart {
 				Section {
-					NavigationLink(value: Route.start) {
-						Label("Start", systemImage: self.appState.syncState.systemImage)
+					if #available(iOS 16, *) {
+						NavigationLink(value: Route.start) {
+							Label("Start", systemImage: self.appState.syncState.systemImage)
+						}
+						NavigationLink(value: Route.devices) {
+							Label("Devices", systemImage: "externaldrive.fill")
+						}
 					}
-
-					NavigationLink(value: Route.devices) {
-						Label("Devices", systemImage: "externaldrive.fill")
+					else {
+						NavigationLink(destination: RouteView(route: .start)) {
+							Label("Start", systemImage: self.appState.syncState.systemImage)
+						}
+						NavigationLink(destination: RouteView(route: .devices)) {
+							Label("Devices", systemImage: "externaldrive.fill")
+						}
 					}
 				}
 			}

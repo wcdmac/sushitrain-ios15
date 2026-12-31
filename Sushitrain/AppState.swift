@@ -473,7 +473,7 @@ struct SyncState: Equatable {
 			// We just came out of onboarding, update the version so it is not shown again
 			userSettings.forceOnboardingOnNextStartup = false
 			userSettings.onboardingVersionShown = Self.currentOnboardingVersion
-			try? await try await compatTaskSleep(seconds: 1)
+			try? await compatTaskSleep(seconds: 1)
 		}
 
 		do {
@@ -854,11 +854,7 @@ struct SyncState: Equatable {
 
 		#if os(iOS)
 			Self.badgeUpdateQueue.async {
-				UNUserNotificationCenter.current().setBadgeCount(numTotal) { error in
-					if let error {
-						Log.warn("Could not update app badge: \(error.localizedDescription)")
-					}
-				}
+				UIApplication.shared.compatSetBadgeCount(numTotal)
 			}
 		#elseif os(macOS)
 			let newBadge = numTotal > 0 ? String(numTotal) : ""

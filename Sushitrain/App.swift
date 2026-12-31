@@ -92,7 +92,9 @@ struct SushitrainApp: App {
 			self.appDelegate.appState = appState
 		#endif
 
-		AppDependencyManager.shared.add(dependency: appState)
+		if #available(iOS 16, *) {
+			AppDependencyManager.shared.add(dependency: appState)
+		}
 		appState.isLoggingToFile = enableLoggingToFile
 		let delegate = SushitrainDelegate(appState: appState)
 		self.delegate = delegate

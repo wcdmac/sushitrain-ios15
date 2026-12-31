@@ -436,7 +436,7 @@ private struct SelectiveFileView: View {
 		ZStack {
 			if let entry = entry {
 				if entry.isDeleted() {
-					Label(entry.fileName(), systemImage: entry.systemImage).strikethrough()
+					Label(entry.fileName(), systemImage: entry.systemImage)
 				}
 				else if entry.isExplicitlySelected() == nil {
 					Label(entry.fileName(), systemImage: "questionmark.circle")

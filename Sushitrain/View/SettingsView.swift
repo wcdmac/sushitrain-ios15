@@ -818,7 +818,7 @@ private struct BandwidthSettingsView: View {
 			}.task {
 				self.update()
 			}
-			.onChange(of: [self.downLimitMbitsPerSec, self.upLimitMbitsPerSec]) { _, _ in
+			.onChange(of: [self.downLimitMbitsPerSec, self.upLimitMbitsPerSec]) { _ in
 				self.save()
 			}
 

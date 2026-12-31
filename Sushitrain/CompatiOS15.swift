@@ -123,6 +123,10 @@ func compatTaskSleep(seconds: Double) async throws {
 	}
 }
 
+func compatTaskSleep(seconds: Int) async throws {
+	try await compatTaskSleep(seconds: Double(seconds))
+}
+
 func compatTaskSleep(milliseconds: Double) async throws {
 	if #available(iOS 16, macOS 13, *) {
 		try await Task.sleep(for: .milliseconds(milliseconds))
@@ -137,6 +141,18 @@ extension View {
 			return self.fileMover(isPresented: isPresented, file: file, onCompletion: onCompletion)
 		} else {
 			return self
+		}
+	}
+}
+
+extension View {
+	@ViewBuilder
+	func compatIf(_ condition: Bool, @ViewBuilder transform: (Self) -> some View) -> some View {
+		if condition {
+			transform(self)
+		}
+		else {
+			self
 		}
 	}
 }

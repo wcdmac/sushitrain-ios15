@@ -135,7 +135,6 @@ struct BrowserView: View {
 	@State private var showSearch = false
 	@State private var showAddFilePicker = false
 	@State private var showPhotoPicker = false
-	@available(iOS 16, macOS 13, *)
 	@State private var selectedMedia: [PhotosPickerItem] = []
 	@State private var isImportingMedia = false
 	@State private var webViewAvailable = false
@@ -906,40 +905,42 @@ struct BrowserView: View {
 	}
 
 	private func dropItemProviders(_ items: [NSItemProvider]) async {
-		var urls: [URL] = []
+		if #available(iOS 16, *) {
+			var urls: [URL] = []
 
-		for item in items {
-			do {
-				let tempURL: URL? = try await withCheckedThrowingContinuation { cont in
-					// TODO: add file coordination
-					let _ = item.loadFileRepresentation(for: UTType.data, openInPlace: true) { tempURL, wasOpenedInPlace, err in
-						if let err = err {
-							cont.resume(throwing: err)
-							return
-						}
-						else {
-							cont.resume(returning: tempURL)
+			for item in items {
+				do {
+					let tempURL: URL? = try await withCheckedThrowingContinuation { cont in
+						// TODO: add file coordination
+						let _ = item.loadFileRepresentation(for: UTType.data, openInPlace: true) { tempURL, wasOpenedInPlace, err in
+							if let err = err {
+								cont.resume(throwing: err)
+								return
+							}
+							else {
+								cont.resume(returning: tempURL)
+							}
 						}
 					}
-				}
 
-				if let tempURL = tempURL {
-					urls.append(tempURL)
+					if let tempURL = tempURL {
+						urls.append(tempURL)
+					}
 				}
+				catch {
+					Log.warn("failed to load file representation for item: \(error)")
+				}
+			}
+
+			// Process the files
+			do {
+				let numFilesAdded = try await self.dropFilesInBackground(urls)
+				self.showToast(Toast(title: "\(numFilesAdded) files added", image: "plus"))
 			}
 			catch {
-				Log.warn("failed to load file representation for item: \(error)")
+				Log.warn("failed to drop files: \(error)")
+				self.showAlert = .error(error.localizedDescription)
 			}
-		}
-
-		// Process the files
-		do {
-			let numFilesAdded = try await self.dropFilesInBackground(urls)
-			self.showToast(Toast(title: "\(numFilesAdded) files added", image: "plus"))
-		}
-		catch {
-			Log.warn("failed to drop files: \(error)")
-			self.showAlert = .error(error.localizedDescription)
 		}
 	}
 

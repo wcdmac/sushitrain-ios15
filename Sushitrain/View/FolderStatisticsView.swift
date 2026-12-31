@@ -57,7 +57,7 @@ extension SushitrainFolder {
 	}
 }
 
-struct FolderProgressChartView: View {
+@available(iOS 16, *) struct FolderProgressChartView: View {
 	let statistics: SushitrainFolderStats
 	let completions: [String: SushitrainCompletion] = [:]
 
@@ -191,8 +191,13 @@ struct FolderStatisticsView: View {
 			else if let stats = self.statistics {
 				if !self.allDevices.isEmpty {
 					if let mode = folder.isSelective() {
-						FolderProgressChartView(statistics: stats, progressType: mode == true ? .stores : .needs).frame(
-							height: 48)
+						if #available(iOS 16, *) {
+							FolderProgressChartView(statistics: stats, progressType: mode == true ? .stores : .needs).frame(
+								height: 48)
+						}
+						else {
+							Text("Chart requires iOS 16+").font(.caption)
+						}
 					}
 
 					// Global statistics

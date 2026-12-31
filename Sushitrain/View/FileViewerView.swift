@@ -67,9 +67,7 @@ struct FileViewerView: View {
 				// behind the bars, while the navigation toolbar stays in the safe area.
 				.ignoresSafeArea(.container, edges: file?.isAudio == true ? [.top, .horizontal] : .all)
 				.toolbar {
-					if let file = self.file {
-						self.toolbarContent(file: file)
-					}
+					self.toolbarContent(file: self.file)
 				}
 				.navigationTitle(file?.fileName() ?? "")
 				.navigationBarTitleDisplayMode(.inline)
@@ -114,36 +112,41 @@ struct FileViewerView: View {
 		}
 	#endif
 
-	@ToolbarContentBuilder private func toolbarContent(file: SushitrainEntry) -> some ToolbarContent {
-		if inSheet {
-			SheetButton(role: .done) {
-				isShown = false
-			}
+	#if os(macOS)
+	private var playbackToolbarPlacement: ToolbarItemPlacement { .automatic }
+	#else
+	private var playbackToolbarPlacement: ToolbarItemPlacement { .navigationBarTrailing }
+	#endif
 
-			#if os(macOS)
-				ToolbarItemGroup(placement: .automatic) {
+	@ToolbarContentBuilder private func toolbarContent(file: SushitrainEntry?) -> some ToolbarContent {
+		ToolbarItemGroup(placement: .cancellationAction) {
+			if inSheet {
+				Button("Done") {
+					isShown = false
+				}
+			}
+		}
+
+		#if os(macOS)
+			ToolbarItemGroup(placement: .automatic) {
+				if inSheet {
 					Button(
 						"Open in new window",
 						systemImage: "macwindow.on.rectangle"
 					) {
-						if let folder = file.folder {
+						if let folder = file?.folder {
 							openWindow(
 								id: "preview",
 								value: Preview(
-									folderID: folder
-										.folderID,
-									path: file.path()
+									folderID: folder.folderID,
+									path: file?.path() ?? ""
 								))
 							isShown = false
 						}
 					}
 				}
-			#endif
-		}
 
-		#if os(macOS)
-			if let siblings = siblings, let selfIndex = selfIndex {
-				ToolbarItemGroup(placement: .automatic) {
+				if let siblings = siblings, let selfIndex = selfIndex {
 					Button("Previous", systemImage: "chevron.up") {
 						next(-1)
 					}
@@ -159,14 +162,13 @@ struct FileViewerView: View {
 			}
 		#endif
 
-		if let playback = activePlayback, playback.waiting, playback.playbackError == nil {
-			#if os(macOS)
-				ToolbarItem(placement: .automatic) {
-					BufferingButton(playback: playback).buttonStyle(.borderless)
-				}
-			#else
-				ToolbarItem(placement: .navigationBarTrailing) { BufferingButton(playback: playback) }
-			#endif
+		ToolbarItemGroup(placement: playbackToolbarPlacement) {
+			if let playback = activePlayback, playback.waiting, playback.playbackError == nil {
+				BufferingButton(playback: playback)
+					#if os(macOS)
+					.buttonStyle(.borderless)
+					#endif
+			}
 		}
 	}
 }
@@ -310,7 +312,7 @@ private struct BufferingButton: View {
 			.buttonStyle(.bordered)
 			.padding()
 			.frame(idealWidth: 280)
-			.presentationCompactAdaptation(.popover)
+			
 		}
 	}
 }
@@ -503,7 +505,7 @@ private struct FileMediaPlayer: View {
 	}
 
 	private func monitorPlayback(_ player: AVPlayer, item: AVPlayerItem, file: SushitrainEntry) async {
-		let start = ContinuousClock.now
+		let start = Date()
 		var lastGrowth = start
 
 		// Sample wall time, since a playback time observer stops firing during stalls.
@@ -513,7 +515,7 @@ private struct FileMediaPlayer: View {
 				return
 			}
 
-			let now = ContinuousClock.now
+			let now = Date()
 			let position = player.currentTime()
 			let status = player.timeControlStatus
 
@@ -552,7 +554,7 @@ private struct FileMediaPlayer: View {
 
 			// Some assets stop loading while paused. Hand buffering back to AVPlayer
 			// if progress stops, and bound the extra startup wait on slow links.
-			let fallback = preparingPlayback && (now - lastGrowth >= .seconds(2) || now - start >= .seconds(8))
+			let fallback = preparingPlayback && (now.timeIntervalSince(lastGrowth) >= 2.0 || now.timeIntervalSince(start) >= 8.0)
 
 			if ready {
 				playNow()
@@ -562,7 +564,7 @@ private struct FileMediaPlayer: View {
 				player.play()
 			}
 
-			try? await try await compatTaskSleep(milliseconds: 250)
+			try? await compatTaskSleep(milliseconds: 250)
 		}
 	}
 }

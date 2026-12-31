@@ -33,7 +33,7 @@ class SearchOperation: NSObject, SushitrainSearchResultDelegateProtocol, @unchec
 	private var pending: [SearchResult] = []
 	private var hiddenFolders: [String: Bool] = [:]
 	private var resultCount = 0
-	private var lastDelivery = ContinuousClock.now
+	private var lastDelivery = Date()
 
 	init(delegate: SearchViewDelegate) {
 		self.view = delegate
@@ -53,7 +53,7 @@ class SearchOperation: NSObject, SushitrainSearchResultDelegateProtocol, @unchec
 				entry: entry, folder: folder, isHidden: hidden))
 		resultCount += 1
 
-		if pending.count >= 25 || lastDelivery.duration(to: .now) >= .milliseconds(100) {
+		if pending.count >= 25 || Date().timeIntervalSince(lastDelivery) >= 0.1 {
 			deliverPending()
 		}
 	}
@@ -62,7 +62,7 @@ class SearchOperation: NSObject, SushitrainSearchResultDelegateProtocol, @unchec
 		guard !pending.isEmpty else { return }
 		let batch = pending
 		pending.removeAll(keepingCapacity: true)
-		lastDelivery = .now
+		lastDelivery = Date()
 		DispatchQueue.main.async {
 			guard !self.isCancelled() else { return }
 			self.view.add(results: batch, from: self)

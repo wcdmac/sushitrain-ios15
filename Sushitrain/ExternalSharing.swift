@@ -50,13 +50,11 @@ struct ExternalSharingEncrypted: Equatable, Hashable, Codable {
 		if let root = URL(string: url) {
 			switch self.format {
 			case .basic:
-				let withPath = root.appending(
-					path: entry.encryptedFilePath(password), directoryHint: .notDirectory)
+				let withPath = root.appendingPathComponent(entry.encryptedFilePath(password), isDirectory: false)
 				return URL(string: "#\(entry.fileKeyBase32(password))", relativeTo: withPath)
 			case .linkthing:
 				if let blobURLRoot = URL(string: self.blobURL) {
-					let blobURLPath = blobURLRoot.appending(
-						path: entry.encryptedFilePath(password), directoryHint: .notDirectory)
+					let blobURLPath = blobURLRoot.appendingPathComponent(entry.encryptedFilePath(password), isDirectory: false)
 					let queryItems = [
 						URLQueryItem(name: "url", value: blobURLPath.absoluteString),
 						URLQueryItem(name: "key", value: entry.fileKeyBase32(password)),
@@ -79,16 +77,13 @@ struct ExternalSharingEncrypted: Equatable, Hashable, Codable {
 		if let root = URL(string: url) {
 			switch self.format {
 			case .basic:
-				let withPath = root.appending(
-					path: "E.syncthing-enc/NC/RYPTED", directoryHint: .notDirectory)
+				let withPath = root.appendingPathComponent("E.syncthing-enc/NC/RYPTED", isDirectory: false)
 				return URL(string: "#FILEKEY", relativeTo: withPath)
 			case .linkthing:
 				let queryItems = [
 					URLQueryItem(
 						name: "url",
-						value: URL(string: blobURL)?.appending(
-							path: "E.syncthing-enc/NC/RYPTED"
-						).absoluteString ?? ""),
+						value: URL(string: blobURL)?.appendingPathComponent("E.syncthing-enc/NC/RYPTED").absoluteString ?? ""),
 					URLQueryItem(name: "key", value: "FILEKEY"),
 				]
 				var fauxURLComponents = URLComponents()
@@ -112,8 +107,7 @@ struct ExternalSharingUnencrypted: Equatable, Hashable, Codable {
 		if let root = URL(string: url) {
 			if path.hasPrefix(self.prefix) {
 				let strippedPath = path.dropFirst(self.prefix.count)
-				return root.appending(
-					path: strippedPath, directoryHint: isDirectory ? .isDirectory : .notDirectory)
+				return root.appendingPathComponent(String(strippedPath), isDirectory: isDirectory)
 			}
 		}
 		return nil

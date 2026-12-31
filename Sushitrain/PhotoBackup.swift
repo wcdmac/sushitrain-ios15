@@ -272,35 +272,38 @@ enum PhotoBackupProgress {
 				Log.info("Background time remaining: \(await UIApplication.shared.backgroundTimeRemaining))")
 			#endif
 
-			// Check to see if anything changed at all
-			var onlyTheseLocalIdentifiers: Set<String>? = nil
-			let changeToken = PHPhotoLibrary.shared().currentChangeToken
-			Log.info("Current change token: \(changeToken)")
-			if let lastSuccessfulChangeToken = await self.lastSuccessfulChangeToken {
-				Log.info("Last change token: \(lastSuccessfulChangeToken)")
-				if !fullExport {
-					do {
-						let ids = try self.insertedOrUpdatedLocalIdentifiers(since: lastSuccessfulChangeToken, to: changeToken)
-						if ids.isEmpty {
-							// FIXME: we are skipping purge here
-							Log.info("Nothing changed and not a full export, finishing early!")
-							DispatchQueue.main.async {
-								self.progress = .finished(savedAssets: nil, purgedAssets: nil)
-								self.lastCompletedDate = Date().timeIntervalSinceReferenceDate
+			if #available(iOS 16, *) {
+				// Check to see if anything changed at all
+				var onlyTheseLocalIdentifiers: Set<String>? = nil
+				let changeToken = PHPhotoLibrary.shared().currentChangeToken
+				Log.info("Current change token: \(changeToken)")
+				if let lastSuccessfulChangeToken = await self.lastSuccessfulChangeToken {
+					Log.info("Last change token: \(lastSuccessfulChangeToken)")
+					if !fullExport {
+						do {
+							let ids = try self.insertedOrUpdatedLocalIdentifiers(since: lastSuccessfulChangeToken, to: changeToken)
+							if ids.isEmpty {
+								// FIXME: we are skipping purge here
+								Log.info("Nothing changed and not a full export, finishing early!")
+								DispatchQueue.main.async {
+									self.progress = .finished(savedAssets: nil, purgedAssets: nil)
+									self.lastCompletedDate = Date().timeIntervalSinceReferenceDate
+								}
+								return
 							}
-							return
+							onlyTheseLocalIdentifiers = ids
 						}
-						onlyTheseLocalIdentifiers = ids
-					}
-					catch PHPhotosError.persistentChangeTokenExpired,
-						PHPhotosError.persistentChangeDetailsUnavailable
-					{
-						Log.warn("Persistent change token expired or details unavailable; resetting the saved change token")
-						DispatchQueue.main.async {
-							self.lastSuccessfulChangeToken = nil
+						catch PHPhotosError.persistentChangeTokenExpired,
+							PHPhotosError.persistentChangeDetailsUnavailable
+						{
+							Log.warn("Persistent change token expired or details unavailable; resetting the saved change token")
+							DispatchQueue.main.async {
+								self.lastSuccessfulChangeToken = nil
+							}
 						}
 					}
 				}
+
 			}
 
 			// Pause the folder while backing up so we can change selection state
@@ -360,6 +363,7 @@ enum PhotoBackupProgress {
 		return self.photoBackupTask
 	}
 
+	@available(iOS 16, *)
 	private nonisolated func insertedOrUpdatedLocalIdentifiers(since: PHPersistentChangeToken, to: PHPersistentChangeToken)
 		throws -> Set<String>
 	{
@@ -379,6 +383,7 @@ enum PhotoBackupProgress {
 		return changedIdentifiers
 	}
 
+	@available(iOS 16, *)
 	private var lastSuccessfulChangeToken: PHPersistentChangeToken? {
 		get {
 			let ltd = self.lastSuccessfullChangeTokenData
@@ -401,7 +406,7 @@ enum PhotoBackupProgress {
 	}
 
 	func resetLastSuccessfulChangeToken() {
-		self.lastSuccessfulChangeToken = nil
+		self.lastSuccessfullChangeTokenData = Data()
 	}
 
 	private nonisolated func backupAlbum(
@@ -476,7 +481,7 @@ enum PhotoBackupProgress {
 				// Determine target directory path
 				let assetDirectoryPath = asset.directoryPathInFolder(
 					structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
-				let dirInFolder = folderURL.compatAppending(path: assetDirectoryPath.pathInFolder, directoryHint: .isDirectory)
+				let dirInFolder = folderURL.compatAppending(path: assetDirectoryPath.pathInFolder)
 				let inFolderPath = asset.pathInFolder(structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
 				Log.info("- \(inFolderPath) \(dirInFolder) \(subDirectoryPath)")
 
@@ -518,7 +523,7 @@ enum PhotoBackupProgress {
 				try FileManager.default.createDirectory(at: dirInFolder, withIntermediateDirectories: true)
 
 				// Save asset if it doesn't exist already locally
-				let fileURL = folderURL.compatAppending(path: inFolderPath.pathInFolder, directoryHint: .notDirectory)
+				let fileURL = folderURL.compatAppending(path: inFolderPath.pathInFolder)
 				if !FileManager.default.fileExists(atPath: fileURL.path) || fullExport {
 					let resources = PHAssetResource.assetResources(for: asset)
 					let adjustment = resources.first { $0.type == .adjustmentData }
@@ -609,10 +614,10 @@ enum PhotoBackupProgress {
 						path: asset.livePhotoDirectoryPathInFolder(
 							structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone
 						)
-						.pathInFolder,
-						directoryHint: .isDirectory)
+						.pathInFolder
+					)
 					try FileManager.default.createDirectory(at: liveDirectoryURL, withIntermediateDirectories: true)
-					let liveFileURL = folderURL.compatAppending(path: liveInFolderPath.pathInFolder, directoryHint: .notDirectory)
+					let liveFileURL = folderURL.compatAppending(path: liveInFolderPath.pathInFolder)
 					Log.info("Found live photo \(asset.originalFilename) \(liveInFolderPath)")
 
 					if !FileManager.default.fileExists(atPath: liveFileURL.path) {
@@ -773,7 +778,7 @@ enum PhotoBackupProgress {
 		// Finish resource groups before tagging or purging originals.
 		for (asset, resources) in resourceGroupsToExport {
 			for (resource, path) in resources {
-				let destination = folderURL.compatAppending(path: path.pathInFolder, directoryHint: .notDirectory)
+				let destination = folderURL.compatAppending(path: path.pathInFolder)
 				do {
 					try Task.checkCancellation()
 					try FileManager.default.createDirectory(

@@ -25,7 +25,12 @@ struct BrowserListView: View {
 		#if os(iOS)
 			if UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .regular {
 				// Add to the split-view safe area instead of replacing its content margins.
-				fileList.safeAreaPadding(.horizontal)
+				if #available(iOS 17, *) {
+					fileList.safeAreaPadding(.horizontal)
+				}
+				else {
+					fileList.padding(.horizontal)
+				}
 			}
 			else {
 				fileList
@@ -166,24 +171,38 @@ struct EntryView: View {
 					}
 				}
 				else {
-					EntryLinkView(appState: appState, entry: targetEntry, inFolder: self.folder, siblings: [], honorTapToPreview: true)
-					{
-						self.entryView(entry: targetEntry)
-					}.contextMenu {
-						NavigationLink(
-							destination: EntryInfoView(entry: targetEntry, showPath: self.folder == nil, siblings: nil)
-						) { Label(targetEntry.fileName(), systemImage: targetEntry.systemImage) }
-						NavigationLink(
-							destination: EntryInfoView(entry: entry, showPath: self.folder == nil, siblings: siblings)
-						) { Label(entry.fileName(), systemImage: entry.systemImage) }
-					} preview: {
-						CompatNavigationStack {  // to force the image to take up all available space
-							VStack {
-								ThumbnailView(file: targetEntry, showFileName: false, showErrorMessages: false)
-									.frame(minWidth: 240, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
-									.environmentObject(appState)  // Necessary because for some reason environment is not inherited
+					if #available(iOS 16, macOS 13, *) {
+						EntryLinkView(appState: appState, entry: targetEntry, inFolder: self.folder, siblings: [], honorTapToPreview: true)
+						{
+							self.entryView(entry: targetEntry)
+						}.contextMenu {
+							NavigationLink(
+								destination: EntryInfoView(entry: targetEntry, showPath: self.folder == nil, siblings: nil)
+							) { Label(targetEntry.fileName(), systemImage: targetEntry.systemImage) }
+							NavigationLink(
+								destination: EntryInfoView(entry: entry, showPath: self.folder == nil, siblings: siblings)
+							) { Label(entry.fileName(), systemImage: entry.systemImage) }
+						} preview: {
+							CompatNavigationStack {  // to force the image to take up all available space
+								VStack {
+									ThumbnailView(file: targetEntry, showFileName: false, showErrorMessages: false)
+										.frame(minWidth: 240, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+										.environmentObject(appState)  // Necessary because for some reason environment is not inherited
+								}
 							}
 						}
+					}
+					else {
+						EntryLinkView(appState: appState, entry: targetEntry, inFolder: self.folder, siblings: [], honorTapToPreview: true)
+						{
+							self.entryView(entry: targetEntry)
+						}.contextMenu {
+							NavigationLink(
+								destination: EntryInfoView(entry: targetEntry, showPath: self.folder == nil, siblings: nil)
+							) { Label(targetEntry.fileName(), systemImage: targetEntry.systemImage) }
+							NavigationLink(
+								destination: EntryInfoView(entry: entry, showPath: self.folder == nil, siblings: siblings)
+							}
 					}
 				}
 			}
@@ -324,7 +343,7 @@ struct EntryContextMenuWrapper<Content: View>: View {
 
 	var body: some View {
 		self.innerTapToViewable()
-			.draggable(entry)
+			.compatDraggable(entry)
 			.contextMenu {
 				#if os(iOS)
 					NavigationLink(
@@ -513,6 +532,18 @@ struct ItemSelectSwipeView<Content: View>: View {
 			catch {
 				errorMessage = error.localizedDescription
 			}
+		}
+	}
+}
+
+extension View {
+	@ViewBuilder
+	func compatDraggable(_ entry: SushitrainEntry) -> some View {
+		if #available(iOS 16, macOS 13, *) {
+			self.draggable(entry)
+		}
+		else {
+			self
 		}
 	}
 }

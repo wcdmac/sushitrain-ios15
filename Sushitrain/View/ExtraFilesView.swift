@@ -361,7 +361,7 @@ private struct ExtraSubdirectoryView: View {
 			Divider()
 
 			Button(openInFilesAppLabel, systemImage: "arrow.up.forward.app") {
-				if let localURL = folder.localNativeURL?.compatAppending(path: self.path, directoryHint: .isDirectory) {
+				if let localURL = folder.localNativeURL?.compatAppending(path: self.path) {
 					openURLInSystemFilesApp(url: localURL)
 				}
 			}

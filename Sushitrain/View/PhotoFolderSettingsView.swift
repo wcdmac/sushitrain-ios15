@@ -299,7 +299,7 @@ private struct PhotoFolderAlbumSettingsView: View {
 
 				Text("Example file location in folder: ")
 					+ Text("\(dirName)/\((self.config.folderStructure ?? PhotoBackupFolderStructure.singleFolder).examplePath)")
-					.compatMonospaced()
+					.font(.system(.body, design: .monospaced))
 			}
 
 			if self.config.folderStructure?.usesTimeZone ?? false {
@@ -307,7 +307,7 @@ private struct PhotoFolderAlbumSettingsView: View {
 					PhotoBackupTimeZoneView(
 						timeZone: Binding(
 							get: {
-								self.config.timeZone ?? PhotoBackupTimeZone.specific(timeZone: TimeZone.gmt.identifier)
+								self.config.timeZone ?? PhotoBackupTimeZone.specific(timeZone: "GMT")
 							},
 							set: {
 								self.config.timeZone = $0

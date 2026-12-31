@@ -3,10 +3,12 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
+#if canImport(AppIntents)
 @preconcurrency import AppIntents
 @preconcurrency import SushitrainCore
 import UniformTypeIdentifiers
 
+@available(iOS 16, macOS 13, *)
 private enum IntentHandlingError: LocalizedError {
 	case appStartupFailed(String)
 	case unsupported(String)
@@ -27,6 +29,7 @@ private enum IntentHandlingError: LocalizedError {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 extension AppState {
 	fileprivate func waitForAppStarted() async throws {
 		// Wait for app startup
@@ -43,7 +46,7 @@ extension AppState {
 
 				// Just give it some time
 				Log.info("Waiting for client startup...")
-				try await try await compatTaskSleep(milliseconds: 100)
+				try await compatTaskSleep(milliseconds: 100)
 			}
 		}
 		catch {
@@ -53,6 +56,7 @@ extension AppState {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct SynchronizePhotosIntent: AppIntent {
 	static let title: LocalizedStringResource = "Back-up new photos"
 
@@ -68,6 +72,7 @@ struct SynchronizePhotosIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct GenerateThumbnailsIntent: AppIntent {
 	static let title: LocalizedStringResource = "Generate thumbnails"
 
@@ -130,7 +135,7 @@ struct GenerateThumbnailsIntent: AppIntent {
 				}
 
 				group.addTask {
-					try await try await compatTaskSleep(seconds: self.time)
+					try await compatTaskSleep(seconds: self.time)
 				}
 
 				defer { group.cancelAll() }
@@ -146,6 +151,7 @@ struct GenerateThumbnailsIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct SynchronizeIntent: AppIntent {
 	static let title: LocalizedStringResource = "Synchronize for a while"
 
@@ -163,7 +169,7 @@ struct SynchronizeIntent: AppIntent {
 			try await appState.waitForAppStarted()
 			await appState.awake()
 			do {
-				try await try await compatTaskSleep(seconds: self.time)
+				try await compatTaskSleep(seconds: self.time)
 			}
 			catch {
 				await appState.sleep()
@@ -175,12 +181,14 @@ struct SynchronizeIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 enum FileEntityQueryPredicate {
 	case fileNameContains(String)
 	case folderEquals(FolderEntity)
 	case pathPrefix(String)
 }
 
+@available(iOS 16, macOS 13, *)
 struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 	static let sortingOptions = SortingOptions {
 		SortableBy(\FileEntity.$name)
@@ -317,6 +325,7 @@ struct FileEntityQuery: EntityQuery, EntityPropertyQuery {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct FileEntity: AppEntity {
 	typealias DefaultQuery = FileEntityQuery
 	static let defaultQuery = FileEntityQuery()
@@ -375,6 +384,7 @@ struct FileEntity: AppEntity {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct DeviceEntity: AppEntity {
 	static let defaultQuery = DeviceEntityQuery()
 	typealias DefaultQuery = DeviceEntityQuery
@@ -422,6 +432,7 @@ struct DeviceEntity: AppEntity {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct FolderEntity: AppEntity, Equatable {
 	static let defaultQuery = FolderEntityQuery()
 
@@ -462,6 +473,7 @@ struct FolderEntity: AppEntity, Equatable {
 	var url: URL?
 }
 
+@available(iOS 16, macOS 13, *)
 struct FolderEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery {
 	func allEntities() async throws -> [FolderEntity] {
 		return await appState.folders().map {
@@ -493,6 +505,7 @@ struct FolderEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery 
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct DeviceEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery {
 	func allEntities() async throws -> [DeviceEntity] {
 		try await appState.waitForAppStarted()
@@ -525,6 +538,7 @@ struct DeviceEntityQuery: EntityQuery, EntityStringQuery, EnumerableEntityQuery 
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct GetExtraneousFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get new, unsynchronized files in folder"
 
@@ -556,6 +570,7 @@ struct GetExtraneousFilesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct GetNeededFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get files in folder needed by this device"
 
@@ -577,6 +592,7 @@ struct GetNeededFilesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct GetRemoteNeededFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get files in folder needed by another device"
 
@@ -601,6 +617,7 @@ struct GetRemoteNeededFilesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct RescanIntent: AppIntent {
 	static let title: LocalizedStringResource = "Rescan folder"
 
@@ -625,6 +642,7 @@ struct RescanIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct RemoveEmptySubdirectoriesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Remove unsynchronized empty subdirectories"
 
@@ -645,6 +663,7 @@ struct RemoveEmptySubdirectoriesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct UnselectSynchronizedFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Deselect files that are on other devices"
 
@@ -701,12 +720,14 @@ struct UnselectSynchronizedFilesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 enum ConfigureEnabled: String, Codable, Sendable {
 	case enabled = "enabled"
 	case disabled = "disabled"
 	case doNotChange = "doNotChange"
 }
 
+@available(iOS 16, macOS 13, *)
 extension ConfigureEnabled: AppEnum {
 	static var caseDisplayRepresentations: [ConfigureEnabled: DisplayRepresentation] {
 		return [
@@ -723,12 +744,14 @@ extension ConfigureEnabled: AppEnum {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 enum ConfigureHidden: String, Codable, Sendable {
 	case hidden = "hidden"
 	case shown = "shown"
 	case doNotChange = "doNotChange"
 }
 
+@available(iOS 16, macOS 13, *)
 extension ConfigureHidden: AppEnum {
 	static var caseDisplayRepresentations: [ConfigureHidden: DisplayRepresentation] {
 		return [
@@ -745,6 +768,7 @@ extension ConfigureHidden: AppEnum {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct ConfigureFolderIntent: AppIntent {
 	static let title: LocalizedStringResource = "Configure folder(s)"
 
@@ -786,10 +810,12 @@ struct ConfigureFolderIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 enum IntentError: Error {
 	case folderNotFound
 }
 
+@available(iOS 16, macOS 13, *)
 struct GetFolderIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get folder directory"
 
@@ -809,6 +835,7 @@ struct GetFolderIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct SearchInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Search files in app"
 	static let openAppWhenRun: Bool = true
@@ -829,6 +856,7 @@ struct SearchInAppIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct OpenFolderInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Show folder in the app"
 	static let openAppWhenRun: Bool = true
@@ -852,6 +880,7 @@ struct OpenFolderInAppIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct OpenFileInAppIntent: AppIntent {
 	static let title: LocalizedStringResource = "Show file in the app"
 	static let openAppWhenRun: Bool = true
@@ -870,6 +899,7 @@ struct OpenFileInAppIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct ConfigureDeviceIntent: AppIntent {
 	static let title: LocalizedStringResource = "Configure device(s)"
 
@@ -900,6 +930,7 @@ struct ConfigureDeviceIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct GetDeviceIDIntent: AppIntent {
 	static let title: LocalizedStringResource = "Get device ID"
 
@@ -911,6 +942,7 @@ struct GetDeviceIDIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct DownloadFilesIntent: AppIntent {
 	static let title: LocalizedStringResource = "Download files"
 
@@ -956,7 +988,7 @@ struct DownloadFilesIntent: AppIntent {
 								Log.info("Waiting for a peer to connect...")
 								firstTimeWaiting = true
 							}
-							try await try await compatTaskSleep(milliseconds: 200)
+							try await compatTaskSleep(milliseconds: 200)
 						}
 						else {
 							break
@@ -982,6 +1014,7 @@ struct DownloadFilesIntent: AppIntent {
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct AppShortcuts: AppShortcutsProvider {
 	static var appShortcuts: [AppShortcut] {
 		return [
@@ -1012,3 +1045,4 @@ struct AppShortcuts: AppShortcutsProvider {
 		]
 	}
 }
+#endif

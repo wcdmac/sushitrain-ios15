@@ -262,7 +262,7 @@ struct FolderStatusView: View {
 		#if os(iOS)
 			Label(folderStatus.text, systemImage: folderStatus.systemImage)
 				.foregroundStyle(folderStatus.color)
-				.badge(Text(folderStatus.badge).foregroundStyle(folderStatus.color))
+				.badge(Text(folderStatus.badge).foregroundColor(folderStatus.color))
 		#else
 			Label(folderStatus.fullText, systemImage: folderStatus.systemImage)
 				.foregroundStyle(folderStatus.color)
@@ -404,7 +404,7 @@ struct FolderDirectionPicker: View {
 			.onAppear {
 				self.update()
 			}
-			.onChange(of: folderType) { nv in
+			.onChange(of: folderType) { ov, nv in
 				if let nv = nv, ov != nil && nv != ov {
 					Log.info("changing folder type to \(nv) for folder \(self.folder.folderID)")
 					try? self.folder.setFolderType(nv)
@@ -564,7 +564,7 @@ struct ExternalFolderInaccessibleView: View {
 		}
 		else {
 			CompatContentUnavailableView(
-				label: {
+				content: {
 					Label("Inaccessible folder", systemImage: "xmark.app")
 				},
 				description: {

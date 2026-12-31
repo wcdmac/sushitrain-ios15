@@ -52,7 +52,12 @@ private struct DeviceMetricView: View {
 
 			case .lastSeenAgo:
 				if let secondsAgo = self.measurement, !secondsAgo.isNaN {
-					Text(Duration.seconds(secondsAgo).formatted())
+					Text({
+						let formatter = DateComponentsFormatter()
+						formatter.allowedUnits = [.day, .hour, .minute, .second]
+						formatter.unitsStyle = .abbreviated
+						return formatter.string(from: secondsAgo) ?? ""
+					}())
 				}
 				else {
 					EmptyView()
@@ -192,7 +197,7 @@ struct LatencyView: View {
 
 	var body: some View {
 		if !latency.isNaN {
-			Image(systemName: "cellularbars", variableValue: self.quality).foregroundStyle(.green)
+			Image(systemName: "cellularbars").foregroundStyle(.green)
 		}
 		else {
 			EmptyView()

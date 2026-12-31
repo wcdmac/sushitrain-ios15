@@ -73,37 +73,37 @@ struct BrowserWebView: View {
 				}
 			}
 		}
-		.toolbar {
-			if isZIM {
-				ToolbarItem(placement: .principal) {
-					Text(navigation.title.isEmpty ? (path as NSString).lastPathComponent : navigation.title)
-						.font(.headline)
-						.lineLimit(1)
-				}
-				ToolbarItemGroup(placement: .primaryAction) {
-					if (!ready || isLoading) && error == nil {
-						ProgressView()
-							.controlSize(.small)
-							.accessibilityLabel("Loading…")
+		.compatIf(isZIM) { view in
+			view.toolbar {
+					ToolbarItem(placement: .principal) {
+						Text(navigation.title.isEmpty ? (path as NSString).lastPathComponent : navigation.title)
+							.font(.headline)
+							.lineLimit(1)
 					}
-					Button("Back", systemImage: "chevron.left") {
-						error = nil
-						navigation.goBack()
-					}
-					.disabled(!ready || !navigation.canGoBack)
-					Button("Forward", systemImage: "chevron.right") {
-						error = nil
-						navigation.goForward()
-					}
-					.disabled(!ready || !navigation.canGoForward)
-					Button("Home", systemImage: "house") {
-						if let server {
-							error = nil
-							navigation.goHome(server.url)
+					ToolbarItemGroup(placement: .primaryAction) {
+						if (!ready || isLoading) && error == nil {
+							ProgressView()
+								.controlSize(.small)
+								.accessibilityLabel("Loading…")
 						}
+						Button("Back", systemImage: "chevron.left") {
+							error = nil
+							navigation.goBack()
+						}
+						.disabled(!ready || !navigation.canGoBack)
+						Button("Forward", systemImage: "chevron.right") {
+							error = nil
+							navigation.goForward()
+						}
+						.disabled(!ready || !navigation.canGoForward)
+						Button("Home", systemImage: "house") {
+							if let server {
+								error = nil
+								navigation.goHome(server.url)
+							}
+						}
+						.disabled(!ready)
 					}
-					.disabled(!ready)
-				}
 			}
 		}
 		#if os(iOS)

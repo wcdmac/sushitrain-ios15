@@ -55,7 +55,7 @@ private func fetchVideoThumbnail(url: URL, maxDimensionsInPixels: Int) async -> 
 			avAssetImageGenerator.requestedTimeToleranceBefore = CMTime(seconds: 15, preferredTimescale: 600)
 			let thumbnailTime = CMTimeMake(value: 15, timescale: 1)
 			do {
-				let (cgThumbImage, _) = try await avAssetImageGenerator.image(at: thumbnailTime)
+				let cgThumbImage = try avAssetImageGenerator.copyCGImage(at: thumbnailTime, actualTime: nil)
 				let thumbnailSize = CGSizeMake(
 					CGFloat(cgThumbImage.width), CGFloat(cgThumbImage.height)
 				)
@@ -303,7 +303,7 @@ enum PersistentCacheType {
 			self.customPersistentCache = nil
 
 		case .deviceLocal:
-			let folderSpecificPath = URL.cachesDirectory.appendingPathComponent("thumbnails", isDirectory: true)
+			let folderSpecificPath = compatCachesDirectory().appendingPathComponent("thumbnails", isDirectory: true)
 				.appendingPathComponent(folder.folderID, isDirectory: true)
 			self.customPersistentCache = PersistentCacheType.localDirectory(url: folderSpecificPath)
 			self.diskCacheEnabled = true
@@ -322,7 +322,7 @@ enum PersistentCacheType {
 			return cc
 		}
 		return PersistentCacheType.localDirectory(
-			url: URL.cachesDirectory.appendingPathComponent("thumbnails", isDirectory: true))
+			url: compatCachesDirectory().appendingPathComponent("thumbnails", isDirectory: true))
 	}
 
 	func diskHasSpace() async -> Bool {
@@ -529,6 +529,7 @@ enum PersistentCacheType {
 			let url = self.persistentCache.localPathFor(cacheKey: cacheKey)
 		{
 			let dirURL = url.deletingLastPathComponent()
+			if #available(iOS 16, macOS 13, *) {
 			let renderer = ImageRenderer(content: image)
 			renderer.isOpaque = true
 
@@ -551,6 +552,7 @@ enum PersistentCacheType {
 					}
 				}
 			#endif
+			}
 		}
 	}
 
@@ -567,7 +569,7 @@ enum PersistentCacheType {
 				}
 			}
 			catch {
-				Log.warn("Could not write to cache file \(url.path()): \(error.localizedDescription)")
+				Log.warn("Could not write to cache file \(url.compatPath()): \(error.localizedDescription)")
 			}
 		}.value
 	}

@@ -290,7 +290,9 @@ private struct IncomingFilesView: View {
 				}
 				if incoming.isSaving { ProgressView("Saving files…") }
 			}
-			.formStyle(.grouped)
+			#if os(macOS)
+		.formStyle(.grouped)
+		#endif
 			.disabled(incoming.isSaving)
 			.navigationTitle("Import files")
 			.toolbar {

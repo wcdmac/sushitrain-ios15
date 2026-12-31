@@ -88,7 +88,9 @@ struct EncryptionView: View {
 					await self.update()
 				}
 			}
-			.formStyle(.grouped)
+			#if os(macOS)
+		.formStyle(.grouped)
+		#endif
 			.navigationTitle(entry.name())
 			.toolbar {
 				SheetButton(role: .done) {

@@ -14,7 +14,7 @@ private struct GridItemView: View {
 		ZStack(alignment: .topTrailing) {
 			Rectangle()
 				.frame(width: size, height: size)
-				.backgroundStyle(Color.primary)
+				.background(Color.primary)
 				.opacity(0.05)
 
 			ThumbnailView(file: file, showFileName: true, showErrorMessages: false)
@@ -49,15 +49,22 @@ struct GridScrollView<HeaderContent: View, Content: View>: View {
 						#endif
 				}
 				.highPriorityGesture(magnification)
-				.accessibilityZoomAction { action in
-					switch action.direction {
-					case .zoomIn:
-						userSettings.browserGridColumns -= 1
+				.compatIf(true) { view in
+					if #available(iOS 16, macOS 13, *) {
+						view.accessibilityZoomAction { action in
+							switch action.direction {
+							case .zoomIn:
+								userSettings.browserGridColumns -= 1
 
-					case .zoomOut:
-						userSettings.browserGridColumns += 1
+							case .zoomOut:
+								userSettings.browserGridColumns += 1
+							}
+							userSettings.browserGridColumns = min(maxColumns, max(minColumns, userSettings.browserGridColumns))
+						}
 					}
-					userSettings.browserGridColumns = min(maxColumns, max(minColumns, userSettings.browserGridColumns))
+					else {
+						view
+					}
 				}
 			}
 		}
@@ -127,7 +134,7 @@ struct GridFilesView: View {
 					}
 					.aspectRatio(1, contentMode: .fit)
 					.clipShape(.rect)
-					.contentShape(.rect())
+					.contentShape(Rectangle())
 				}
 
 				// List files
@@ -142,7 +149,7 @@ struct GridFilesView: View {
 						.buttonStyle(PlainButtonStyle())
 					}
 					.clipShape(.rect)
-					.contentShape(.rect())
+					.contentShape(Rectangle())
 					.aspectRatio(1, contentMode: .fit)
 				}
 			} footer: {

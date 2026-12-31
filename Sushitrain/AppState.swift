@@ -77,9 +77,12 @@ class SushitrainDelegate: NSObject {
 			.collect(.byTime(DispatchQueue.main, .seconds(1)))
 			.filter { !$0.isEmpty }
 			.map { $0.reduce(Int64(0), +) }
-			.sink { [weak appState] bytes in
+			.sink { [weak self] bytes in
 				DispatchQueue.main.async {
-					appState?.appPersistentStatistics.recordStreamedBytes(bytes)
+					MainActor.assumeIsolated {
+						guard let self else { return }
+						self.appState.appPersistentStatistics.recordStreamedBytes(bytes)
+					}
 				}
 			}
 	}

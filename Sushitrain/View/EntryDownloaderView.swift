@@ -197,10 +197,10 @@ struct EntryDownloaderView: View {
 			Form {
 				if #available(iOS 16, macOS 13, *) {
 					ShareLink(item: url)
+						#if os(macOS)
+							.buttonStyle(.link)
+						#endif
 				}
-					#if os(macOS)
-						.buttonStyle(.link)
-					#endif
 
 				Button("Save a copy...", systemImage: "square.and.arrow.down") {
 					showFileExporter = true

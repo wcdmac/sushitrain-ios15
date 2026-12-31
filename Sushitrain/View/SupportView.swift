@@ -190,10 +190,10 @@ private struct SupportBundleView: View {
 					ShareLink(item: s, subject: Text("Support bundle"), message: Text("Support bundle"), preview: self.sharePreview()) {
 						Label("Share information bundle for support", systemImage: "text.page.badge.magnifyingglass")
 					}
+					#if os(macOS)
+						.buttonStyle(.link)
+					#endif
 				}
-				#if os(macOS)
-					.buttonStyle(.link)
-				#endif
 
 				#if os(macOS)
 					Button("Save support bundle", systemImage: "text.page.badge.magnifyingglass") {

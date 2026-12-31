@@ -873,10 +873,10 @@ struct FileSharingLinksView: View {
 				if let link = linkToUse {
 					if #available(iOS 16, macOS 13, *) {
 						ShareLink(item: link) { Label("Share external link", systemImage: "link.circle") }
+							#if os(macOS)
+								.buttonStyle(.link)
+							#endif
 					}
-						#if os(macOS)
-							.buttonStyle(.link)
-						#endif
 				}
 				else {
 					EmptyView()

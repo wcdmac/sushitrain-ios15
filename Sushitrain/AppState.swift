@@ -61,6 +61,10 @@ enum AppStartupState: Equatable {
 	case started
 }
 
+private final class StatisticsSinkBox: @unchecked Sendable {
+	weak var appState: AppState?
+}
+
 class SushitrainDelegate: NSObject {
 	fileprivate var appState: AppState
 	private let streamingBytes = PassthroughSubject<Int64, Never>()
@@ -68,6 +72,10 @@ class SushitrainDelegate: NSObject {
 
 	required init(appState: AppState) {
 		self.appState = appState
+		super.init()
+
+		let sinkBox = StatisticsSinkBox()
+		sinkBox.appState = appState
 
 		// Batch before updating the main-actor statistics so each chunk does not
 		// trigger AppStorage/CFPreferences work. Timed collection keeps every byte
@@ -77,11 +85,10 @@ class SushitrainDelegate: NSObject {
 			.collect(.byTime(DispatchQueue.main, .seconds(1)))
 			.filter { !$0.isEmpty }
 			.map { $0.reduce(Int64(0), +) }
-			.sink { [weak self] bytes in
+			.sink { [sinkBox] bytes in
 				DispatchQueue.main.async {
 					MainActor.assumeIsolated {
-						guard let self else { return }
-						self.appState.appPersistentStatistics.recordStreamedBytes(bytes)
+						sinkBox.appState?.appPersistentStatistics.recordStreamedBytes(bytes)
 					}
 				}
 			}

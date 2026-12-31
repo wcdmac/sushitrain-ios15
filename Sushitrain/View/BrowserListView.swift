@@ -343,69 +343,11 @@ struct EntryContextMenuWrapper<Content: View>: View {
 	}
 
 	var body: some View {
-		self.innerTapToViewable()
-			.contextMenu {
-				#if os(iOS)
-					NavigationLink(
-						destination: EntryInfoView(entry: entry, showPath: self.inFolder == nil, siblings: siblings)
-					) { Label(entry.fileName(), systemImage: entry.systemImage) }
-				#else
-					if appState.userSettings.tapFileToPreview {
-						NavigationLink(
-							destination: EntryInfoView(entry: entry, showPath: self.inFolder == nil, siblings: siblings)
-						) { Label("Show info", systemImage: entry.systemImage) }
-					}
-				#endif
-
-				if !appState.userSettings.tapFileToPreview {
-					Button("Show preview", systemImage: "doc.text.magnifyingglass") { self.previewFile() }
-						.disabled(!entry.canAttemptPreview)
-				}
-
-				// Show file in Finder
-				if entry.canShowInFinder {
-					Button(openInFilesAppLabel, systemImage: "arrow.up.forward.app") {
-						try? entry.showInFinder()
-					}.labelStyle(.titleAndIcon)
-				}
-
-				#if os(macOS)
-					Button("Copy", systemImage: "document.on.document") {
-						self.copy()
-					}
-					.disabled(!entry.isLocallyPresent())
-					.labelStyle(.titleAndIcon)
-				#endif
-
-				// Regular sharing
-				EntryShareButton(entry: entry, showDownloader: $showDownloader)
-
-				// Show 'go to location' in list if we are not in the file's folder already
-				if self.inFolder == nil {
-					if let folder = entry.folder {
-						NavigationLink(
-							destination: BrowserView(folder: folder, prefix: entry.parentPath(), userSettings: appState.userSettings)
-						) {
-							let parentFolderName = entry.parentFolderName
-							if parentFolderName.isEmpty {
-								Label("Go to location", systemImage: "document.circle")
-							}
-							else {
-								Label("Go to directory '\(parentFolderName)'", systemImage: "document.circle")
-							}
-						}.labelStyle(.titleAndIcon)
-					}
-				}
-
-				if entry.hasExternalSharingURL {
-					Divider()
-					FileSharingLinksView(entry: entry, sync: true)
-				}
-
-				Divider()
-
-				ItemSelectToggleView(file: entry)
-			} preview: {
+		if #available(iOS 16, macOS 13, *) {
+			self.innerTapToViewable()
+				.contextMenu {
+					self.contextMenuItems()
+				} preview: {
 				CompatNavigationStack {  // to force the image to take up all available space
 					VStack {
 						ThumbnailView(file: entry, showFileName: false, showErrorMessages: false)
@@ -413,8 +355,79 @@ struct EntryContextMenuWrapper<Content: View>: View {
 							.environmentObject(appState)  // Necessary because for some reason environment is not inherited
 					}
 				}
+				}
+				.compatDraggable(entry)
+		}
+		else {
+			self.innerTapToViewable()
+				.contextMenu {
+					self.contextMenuItems()
+				}
+				.compatDraggable(entry)
+		}
+	}
+
+	@ViewBuilder private func contextMenuItems() -> some View {
+			#if os(iOS)
+				NavigationLink(
+					destination: EntryInfoView(entry: entry, showPath: self.inFolder == nil, siblings: siblings)
+				) { Label(entry.fileName(), systemImage: entry.systemImage) }
+			#else
+				if appState.userSettings.tapFileToPreview {
+					NavigationLink(
+						destination: EntryInfoView(entry: entry, showPath: self.inFolder == nil, siblings: siblings)
+					) { Label("Show info", systemImage: entry.systemImage) }
+				}
+			#endif
+
+			if !appState.userSettings.tapFileToPreview {
+				Button("Show preview", systemImage: "doc.text.magnifyingglass") { self.previewFile() }
+					.disabled(!entry.canAttemptPreview)
 			}
-			.compatDraggable(entry)
+
+			// Show file in Finder
+			if entry.canShowInFinder {
+				Button(openInFilesAppLabel, systemImage: "arrow.up.forward.app") {
+					try? entry.showInFinder()
+				}.labelStyle(.titleAndIcon)
+			}
+
+			#if os(macOS)
+				Button("Copy", systemImage: "document.on.document") {
+					self.copy()
+				}
+				.disabled(!entry.isLocallyPresent())
+				.labelStyle(.titleAndIcon)
+			#endif
+
+			// Regular sharing
+			EntryShareButton(entry: entry, showDownloader: $showDownloader)
+
+			// Show 'go to location' in list if we are not in the file's folder already
+			if self.inFolder == nil {
+				if let folder = entry.folder {
+					NavigationLink(
+						destination: BrowserView(folder: folder, prefix: entry.parentPath(), userSettings: appState.userSettings)
+					) {
+						let parentFolderName = entry.parentFolderName
+						if parentFolderName.isEmpty {
+							Label("Go to location", systemImage: "document.circle")
+						}
+						else {
+							Label("Go to directory '\(parentFolderName)'", systemImage: "document.circle")
+						}
+					}.labelStyle(.titleAndIcon)
+				}
+			}
+
+			if entry.hasExternalSharingURL {
+				Divider()
+				FileSharingLinksView(entry: entry, sync: true)
+			}
+
+			Divider()
+
+			ItemSelectToggleView(file: entry)
 	}
 
 	private func copy() {

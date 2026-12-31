@@ -303,6 +303,11 @@ enum PhotoBackupProgress {
 						}
 					}
 				}
+				// Save change token
+				DispatchQueue.main.async {
+					self.lastSuccessfulChangeToken = changeToken
+				}
+
 
 			}
 
@@ -355,12 +360,6 @@ enum PhotoBackupProgress {
 				onlyTheseLocalIdentifiers: onlyTheseLocalIdentifiers
 			)
 
-			// Save change token
-			if #available(iOS 16, *) {
-				DispatchQueue.main.async {
-					self.lastSuccessfulChangeToken = changeToken
-				}
-			}
 		}
 		return self.photoBackupTask
 	}
@@ -571,7 +570,7 @@ enum PhotoBackupProgress {
 							options.resizeMode = .none
 							options.deliveryMode = .highQualityFormat
 							options.isNetworkAccessAllowed = false
-							options.allowSecondaryDegradedImage = false
+							if #available(iOS 17, *) { options.allowSecondaryDegradedImage = false }
 							options.version = .current
 
 							PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, info in

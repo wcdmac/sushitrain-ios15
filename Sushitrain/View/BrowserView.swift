@@ -1134,7 +1134,7 @@ private struct BrowserItemsView: View {
 			await self.reload()
 		}
 		.onChange(of: appState.eventCounter) { _ in
-			Task {
+			Task { () -> Void in
 				await self.updateExtraneousFiles()
 			}
 		}

@@ -460,7 +460,7 @@ struct LatencyView: View {
 							TableColumn(peer.displayName) { folder in
 								DevicesGridCellView(appState: appState, device: peer, folder: folder, viewStyle: viewStyle)
 									// Needed because for some reason SwiftUI doesn't propagate environment inside TableColumn
-									.environment(self.appState)
+									.environmentObject(self.appState)
 							}.width(ideal: 50).alignment(.center)
 						}
 					}
@@ -499,12 +499,12 @@ struct LatencyView: View {
 										IdenticonView(deviceID: peer.deviceID())
 											.padding(5)
 											// Needed because for some reason SwiftUI doesn't propagate environment inside TableColumn
-											.environment(self.appState)
+											.environmentObject(self.appState)
 									case .discoveredDevice(let s):
 										IdenticonView(deviceID: s)
 											.padding(5)
 											// Needed because for some reason SwiftUI doesn't propagate environment inside TableColumn
-											.environment(self.appState)
+											.environmentObject(self.appState)
 									}
 								}.width(min: 25, ideal: 25, max: 125).defaultVisibility(.hidden).customizationID("fingerprint")
 
@@ -535,19 +535,19 @@ struct LatencyView: View {
 								Group {
 									TableColumn("Version") { (row: DevicesGridRow) in
 										if case .connectedDevice(let peer) = row {
-											DeviceMetricView(device: peer, metric: .version).environment(self.appState)
+											DeviceMetricView(device: peer, metric: .version).environmentObject(self.appState)
 										}
 									}.width(min: 100, ideal: 150).defaultVisibility(.hidden).customizationID("version")
 
 									TableColumn("Connections") { (row: DevicesGridRow) in
 										if case .connectedDevice(let peer) = row {
-											DeviceMetricView(device: peer, metric: .connectionCount).environment(self.appState)
+											DeviceMetricView(device: peer, metric: .connectionCount).environmentObject(self.appState)
 										}
 									}.width(min: 70, ideal: 90).alignment(.numeric).defaultVisibility(.hidden).customizationID("connectionCount")
 
 									TableColumn("Crypto") { (row: DevicesGridRow) in
 										if case .connectedDevice(let peer) = row {
-											DeviceMetricView(device: peer, metric: .crypto).environment(self.appState)
+											DeviceMetricView(device: peer, metric: .crypto).environmentObject(self.appState)
 										}
 									}.width(min: 100, ideal: 250).defaultVisibility(.hidden).customizationID("crypto")
 								}
@@ -635,7 +635,7 @@ struct LatencyView: View {
 										if case .connectedDevice(let peer) = row {
 											DevicesGridCellView(appState: self.appState, device: peer, folder: folder, viewStyle: viewStyle)
 												// Needed because for some reason SwiftUI doesn't propagate environment inside TableColumn
-												.environment(self.appState)
+												.environmentObject(self.appState)
 										}
 										else {
 											EmptyView()

@@ -51,7 +51,14 @@ struct FileViewerView: View {
 								.id(sibling)
 							}
 						}
-						.scrollTargetLayout()
+						.compatIf(true) { view in
+							if #available(iOS 17, *) {
+								view.scrollTargetLayout()
+							}
+							else {
+								view
+							}
+						}
 					}
 					.simultaneousGesture(
 						TapGesture().onEnded {
@@ -61,7 +68,14 @@ struct FileViewerView: View {
 						}
 					)
 					
-					.scrollPosition(id: $file, anchor: .center)
+					.compatIf(true) { view in
+						if #available(iOS 17, *) {
+							view.scrollPosition(id: $file, anchor: .center)
+						}
+						else {
+							view
+						}
+					}
 				}
 				// Keep audio controls above the home indicator. Other previews extend
 				// behind the bars, while the navigation toolbar stays in the safe area.

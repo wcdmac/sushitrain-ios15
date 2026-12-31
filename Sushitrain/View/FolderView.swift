@@ -366,6 +366,7 @@ struct FolderDirectionPicker: View {
 	var folder: SushitrainFolder
 	@State private var changeProhibited: Bool = true
 	@State private var folderType: String? = nil
+	@State private var previousFolderType: String? = nil
 
 	var body: some View {
 		if folder.exists() {
@@ -404,11 +405,12 @@ struct FolderDirectionPicker: View {
 			.onAppear {
 				self.update()
 			}
-			.onChange(of: folderType) { ov, nv in
-				if let nv = nv, ov != nil && nv != ov {
+			.onChange(of: folderType) { nv in
+				if let nv = nv, previousFolderType != nil && nv != previousFolderType {
 					Log.info("changing folder type to \(nv) for folder \(self.folder.folderID)")
 					try? self.folder.setFolderType(nv)
 				}
+				previousFolderType = nv
 			}
 		}
 	}

@@ -108,7 +108,14 @@ struct BrowserWebView: View {
 		}
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
-			.toolbar(isZIM ? .visible : .automatic, for: .navigationBar)
+			.compatIf(true) { view in
+				if #available(iOS 16, *) {
+					view.toolbar(isZIM ? .visible : .automatic, for: .navigationBar)
+				}
+				else {
+					view
+				}
+			}
 		#elseif os(macOS)
 			.toolbar(isZIM ? .visible : .automatic, for: .windowToolbar)
 		#endif

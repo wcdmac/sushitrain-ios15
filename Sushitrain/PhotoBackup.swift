@@ -272,9 +272,9 @@ enum PhotoBackupProgress {
 				Log.info("Background time remaining: \(await UIApplication.shared.backgroundTimeRemaining))")
 			#endif
 
+			var onlyTheseLocalIdentifiers: Set<String>? = nil
 			if #available(iOS 16, *) {
 				// Check to see if anything changed at all
-				var onlyTheseLocalIdentifiers: Set<String>? = nil
 				let changeToken = PHPhotoLibrary.shared().currentChangeToken
 				Log.info("Current change token: \(changeToken)")
 				if let lastSuccessfulChangeToken = await self.lastSuccessfulChangeToken {
@@ -356,8 +356,10 @@ enum PhotoBackupProgress {
 			)
 
 			// Save change token
-			DispatchQueue.main.async {
-				self.lastSuccessfulChangeToken = changeToken
+			if #available(iOS 16, *) {
+				DispatchQueue.main.async {
+					self.lastSuccessfulChangeToken = changeToken
+				}
 			}
 		}
 		return self.photoBackupTask
@@ -543,7 +545,7 @@ enum PhotoBackupProgress {
 							let editedExtension = (edited.originalFilename as NSString).pathExtension
 							let originalName = asset.fileNameInFolder(structure: structure)
 							let prefix = String(originalName.dropLast(asset.originalFilename.count))
-							let editedPath = assetDirectoryPath.appendingPathComponent(
+							let editedPath = assetDirectoryPath.appending(
 								prefix + editedStem + "." + editedExtension, isDirectory: false)
 							// Publish the original last: its presence is the incremental export completion marker.
 							resourceGroupsToExport.append(

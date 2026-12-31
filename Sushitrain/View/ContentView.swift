@@ -66,6 +66,7 @@ extension EnvironmentValues {
 private struct ContentView: View {
 	@EnvironmentObject private var appState: AppState
 	@Environment(\.scenePhase) var scenePhase
+	@State private var lastScenePhase: ScenePhase = .inactive
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
 	@State private var showCustomConfigWarning = false
@@ -302,8 +303,9 @@ private struct ContentView: View {
 				}
 			}
 		#endif
-		.onChange(of: scenePhase) { oldPhase, newPhase in
-			self.appState.onScenePhaseChange(from: oldPhase, to: newPhase)
+		.onChange(of: scenePhase) { newPhase in
+			self.appState.onScenePhaseChange(from: lastScenePhase, to: newPhase)
+			self.lastScenePhase = newPhase
 
 			#if os(iOS)
 				if newPhase != .active && self.appState.userSettings.rehideHiddenFoldersOnActivate {

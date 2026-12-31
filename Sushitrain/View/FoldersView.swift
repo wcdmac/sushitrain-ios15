@@ -109,6 +109,43 @@ private struct FoldersSection: View {
 	@ObservedObject var userSettings: AppUserSettings
 
 
+	@ViewBuilder private func folderContextMenu(_ folder: SushitrainFolder) -> some View {
+						if folder.isRegularFolder {
+							Button(
+								openInFilesAppLabel, systemImage: "arrow.up.forward.app",
+								action: {
+									if let url = folder.localNativeURL {
+										openURLInSystemFilesApp(url: url)
+									}
+								}
+							)
+							.labelStyle(.titleAndIcon)
+						}
+
+						#if os(iOS)
+							if let editSettings = editSettings {
+								Button("Folder settings...", systemImage: "folder.badge.gearshape") {
+									editSettings(folder)
+								}
+							}
+						#endif
+						}
+
+	@ViewBuilder private func folderRow(_ folder: SushitrainFolder) -> some View {
+		if #available(iOS 16, *) {
+			NavigationLink(value: Route.folder(folderID: folder.folderID, prefix: nil)) {
+				self.folderLabel(folder)
+			}
+			.contextMenu { self.folderContextMenu(folder) }
+		}
+		else {
+			NavigationLink(destination: RouteView(route: .folder(folderID: folder.folderID, prefix: nil))) {
+				self.folderLabel(folder)
+			}
+			.contextMenu { self.folderContextMenu(folder) }
+		}
+	}
+
 	@ViewBuilder private func folderLabel(_ folder: SushitrainFolder) -> some View {
 		if folder.isPaused() {
 			Label(folder.displayName, systemImage: folder.systemImage)
@@ -130,37 +167,7 @@ private struct FoldersSection: View {
 		if !visibleFolders.isEmpty {
 			Section {
 				ForEach(visibleFolders, id: \.self.folderID) { (folder: SushitrainFolder) in
-					if #available(iOS 16, *) {
-						NavigationLink(value: Route.folder(folderID: folder.folderID, prefix: nil)) {
-							self.folderLabel(folder)
-						}
-					}
-					else {
-						NavigationLink(destination: RouteView(route: .folder(folderID: folder.folderID, prefix: nil))) {
-							self.folderLabel(folder)
-						}
-					}
-					.contextMenu {
-						if folder.isRegularFolder {
-							Button(
-								openInFilesAppLabel, systemImage: "arrow.up.forward.app",
-								action: {
-									if let url = folder.localNativeURL {
-										openURLInSystemFilesApp(url: url)
-									}
-								}
-							)
-							.labelStyle(.titleAndIcon)
-						}
-
-						#if os(iOS)
-							if let editSettings = editSettings {
-								Button("Folder settings...", systemImage: "folder.badge.gearshape") {
-									editSettings(folder)
-								}
-							}
-						#endif
-					}
+					self.folderRow(folder)
 				}
 			} header: {
 				Text(groupName)

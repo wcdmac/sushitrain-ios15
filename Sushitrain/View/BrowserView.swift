@@ -135,7 +135,6 @@ struct BrowserView: View {
 	@State private var showSearch = false
 	@State private var showAddFilePicker = false
 	@State private var showPhotoPicker = false
-	@State private var selectedMedia: [PhotosPickerItem] = []
 	@State private var isImportingMedia = false
 	@State private var webViewAvailable = false
 	@State private var viewStyle: BrowserViewStyle? = nil
@@ -382,16 +381,12 @@ struct BrowserView: View {
 
 	var body: some View {
 		if #available(iOS 16, macOS 13, *) {
-			contentBody
-				.photosPicker(
-					isPresented: $showPhotoPicker, selection: $selectedMedia,
-					matching: .any(of: [.images, .videos]), preferredItemEncoding: .current
-				)
-				.onChange(of: selectedMedia) { items in
-					guard !items.isEmpty else { return }
-					selectedMedia = []
-					importMedia(items)
+			ZStack {
+				contentBody
+				PhotoPickerBridge(isPresented: $showPhotoPicker) { items in
+					self.importMedia(items)
 				}
+			}
 		}
 		else {
 			contentBody
@@ -1573,5 +1568,25 @@ struct FilesFooterView: View {
 		.font(.footnote)
 		.foregroundColor(.secondary)
 		.frame(maxWidth: .infinity)
+	}
+}
+
+@available(iOS 16, macOS 13, *)
+private struct PhotoPickerBridge: View {
+	@Binding var isPresented: Bool
+	let onSelect: ([PhotosPickerItem]) -> Void
+	@State private var selectedMedia: [PhotosPickerItem] = []
+
+	var body: some View {
+		EmptyView()
+			.photosPicker(
+				isPresented: $isPresented, selection: $selectedMedia,
+				matching: .any(of: [.images, .videos]), preferredItemEncoding: .current
+			)
+			.onChange(of: selectedMedia) { items in
+				guard !items.isEmpty else { return }
+				selectedMedia = []
+				onSelect(items)
+			}
 	}
 }

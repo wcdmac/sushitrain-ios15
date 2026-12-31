@@ -344,7 +344,6 @@ struct EntryContextMenuWrapper<Content: View>: View {
 
 	var body: some View {
 		self.innerTapToViewable()
-			.compatDraggable(entry)
 			.contextMenu {
 				#if os(iOS)
 					NavigationLink(
@@ -415,6 +414,7 @@ struct EntryContextMenuWrapper<Content: View>: View {
 					}
 				}
 			}
+			.compatDraggable(entry)
 	}
 
 	private func copy() {

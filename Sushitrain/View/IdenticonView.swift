@@ -119,13 +119,16 @@ struct DeviceIDView: View {
 						Text(formattedID(groups, perLine: 2))
 						Text(formattedID(groups, perLine: 1))
 					}
+					.compatMonospaced()
+					.fixedSize(horizontal: false, vertical: true)
+					.accessibilityLabel(Text(deviceID))
 				}
 				else {
 					Text(formattedID(groups, perLine: 2))
+						.compatMonospaced()
+						.fixedSize(horizontal: false, vertical: true)
+						.accessibilityLabel(Text(deviceID))
 				}
-				.compatMonospaced()
-				.fixedSize(horizontal: false, vertical: true)
-				.accessibilityLabel(Text(deviceID))
 			case .shortID:
 				Text(device.shortDeviceID()).compatMonospaced()
 			case .name:

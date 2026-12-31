@@ -894,7 +894,7 @@ struct FileSharingLinksView: View {
 					}.buttonStyle(.link)
 				#endif
 			}.task { await self.update() }
-				.onChange(of: entry) { _, _ in Task { await self.update() } }
+				.onChange(of: entry) { _ in Task { await self.update() } }
 		}
 	}
 }

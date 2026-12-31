@@ -202,7 +202,8 @@ struct EntryView: View {
 							) { Label(targetEntry.fileName(), systemImage: targetEntry.systemImage) }
 							NavigationLink(
 								destination: EntryInfoView(entry: entry, showPath: self.folder == nil, siblings: siblings)
-							}
+							) { Label(entry.fileName(), systemImage: entry.systemImage) }
+						}
 					}
 				}
 			}

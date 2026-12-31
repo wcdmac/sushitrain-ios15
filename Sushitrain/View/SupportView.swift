@@ -93,7 +93,7 @@ extension AppState {
 			bundlePath: mainBundle.bundlePath,
 			userSettings: AppSupportBundle.PrefValue.from(
 				UserDefaults.standard.persistentDomain(forName: mainBundle.bundleIdentifier!) ?? [:]),
-			secondsSinceLaunch: Date.now.timeIntervalSince(self.launchedAt),
+			secondsSinceLaunch: Date().timeIntervalSince(self.launchedAt),
 			isUsingCustomConfiguration: self.client.isUsingCustomConfiguration,
 			osName: self.osName,
 			osVersion: self.osVersion
@@ -119,7 +119,7 @@ extension AppState {
 }
 
 private struct LogView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var lines: String = ""
 
 	var body: some View {
@@ -128,7 +128,7 @@ private struct LogView: View {
 				.textSelection(.enabled)
 				.multilineTextAlignment(.leading)
 				.lineLimit(nil)
-				.monospaced()
+				.compatMonospaced()
 				.padding()
 				.fixedSize(horizontal: false, vertical: true)
 		}
@@ -146,7 +146,7 @@ private struct LogView: View {
 }
 
 private struct SupportBundleView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var writingSupportBundle: Bool = false
 	@State private var supportBundle: URL? = nil
 
@@ -186,8 +186,10 @@ private struct SupportBundleView: View {
 			#endif
 
 			if let s = supportBundle {
-				ShareLink(item: s, subject: Text("Support bundle"), message: Text("Support bundle"), preview: self.sharePreview()) {
-					Label("Share information bundle for support", systemImage: "text.page.badge.magnifyingglass")
+				if #available(iOS 16, macOS 13, *) {
+					ShareLink(item: s, subject: Text("Support bundle"), message: Text("Support bundle"), preview: self.sharePreview()) {
+						Label("Share information bundle for support", systemImage: "text.page.badge.magnifyingglass")
+					}
 				}
 				#if os(macOS)
 					.buttonStyle(.link)
@@ -224,9 +226,9 @@ private struct SupportBundleView: View {
 				let appBundleJSON = try encoder.encode(appBundle)
 
 				let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-				let tempPath = tempDir.appending(
+				let tempPath = tempDir.compatAppending(
 					component: "Synctrain-support-bundle-\(ProcessInfo().globallyUniqueString).zip")
-				try self.appState.client.writeSupportBundle(tempPath.path(percentEncoded: false), appInfo: appBundleJSON)
+				try self.appState.client.writeSupportBundle(tempPath.compatPath(percentEncoded: false), appInfo: appBundleJSON)
 
 				DispatchQueue.main.async {
 					self.writingSupportBundle = false
@@ -239,13 +241,14 @@ private struct SupportBundleView: View {
 		}
 	}
 
+	@available(iOS 16, macOS 13, *)
 	private func sharePreview() -> SharePreview<Never, Never> {
 		return SharePreview("Support bundle")
 	}
 }
 
 struct SupportView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	var body: some View {
 		Form {
@@ -311,7 +314,7 @@ struct SupportView: View {
 /// This view performs database maintenance when it appears, and disappears automatically.
 /// When an error occurs, it shows the message before dismissing.
 struct MaintenanceView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 	@State private var errorMessage: ErrorMessage? = nil
 
@@ -326,8 +329,8 @@ struct MaintenanceView: View {
 		VStack {
 			HStack {
 				Spacer()
-				ContentUnavailableView {
-					ProgressView().controlSize(.extraLarge)
+				CompatContentUnavailableView {
+					ProgressView().controlSize(.large)
 				} description: {
 					Text("Performing database maintenance...")
 				}
@@ -372,7 +375,7 @@ struct MaintenanceView: View {
 struct TroubleshootingView: View {
 	@ObservedObject var userSettings: AppUserSettings
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 	@State private var hasMigratedLegacyDatabase = false
 	@State private var hasLegacyDatabase = false
@@ -429,7 +432,7 @@ struct TroubleshootingView: View {
 				Button("View log messages", systemImage: "heart.text.clipboard") {
 					showLog = true
 				}.sheet(isPresented: $showLog) {
-					NavigationStack {
+					CompatNavigationStack {
 						LogView()
 					}
 				}
@@ -439,7 +442,7 @@ struct TroubleshootingView: View {
 			}
 
 			Section {
-				LabeledContent("Database type") {
+				CompatLabeledContent("Database type") {
 					if hasLegacyDatabase {
 						// This shouldn't happen because either the migration fails or the app runs, but if it does happen
 						// we want to know (and therefore indicate it in the UI).
@@ -450,7 +453,7 @@ struct TroubleshootingView: View {
 					}
 				}
 
-				LabeledContent("Database size") {
+				CompatLabeledContent("Database size") {
 					if let size = self.databaseSize {
 						Text(Self.formatter.string(fromByteCount: size))
 					}
@@ -460,14 +463,14 @@ struct TroubleshootingView: View {
 				}
 
 				if appState.userSettings.migratedToV2At > 0.0 {
-					LabeledContent("Upgraded at") {
+					CompatLabeledContent("Upgraded at") {
 						Text(
 							Date(timeIntervalSinceReferenceDate: appState.userSettings.migratedToV2At).formatted(
 								date: .abbreviated, time: .shortened))
 					}
 				}
 
-				LabeledContent("Last maintenance") {
+				CompatLabeledContent("Last maintenance") {
 					if let time = appState.client.lastMaintenanceTime()?.date() {
 						Text(time.formatted(date: .abbreviated, time: .shortened))
 					}
@@ -547,7 +550,7 @@ struct TroubleshootingView: View {
 			}
 
 			Section("Cache directory") {
-				LabeledContent("Cache directory size") {
+				CompatLabeledContent("Cache directory size") {
 					if let size = self.cacheSize {
 						Text(Self.formatter.string(fromByteCount: size))
 					}
@@ -565,7 +568,7 @@ struct TroubleshootingView: View {
 			}
 
 			Section("Temporary files") {
-				LabeledContent("Temporary files size") {
+				CompatLabeledContent("Temporary files size") {
 					if let size = self.tempSize {
 						Text(Self.formatter.string(fromByteCount: size))
 					}
@@ -593,11 +596,11 @@ struct TroubleshootingView: View {
 
 			Section("Device identity") {
 				if let info = identityKeyInfo, info.commonName != "syncthing" {
-					LabeledContent("Common name") {
+					CompatLabeledContent("Common name") {
 						Text(verbatim: info.commonName)
 					}
 				}
-				LabeledContent("Key type") {
+				CompatLabeledContent("Key type") {
 					if let info = identityKeyInfo {
 						Text(verbatim: info.keyType)
 					}
@@ -605,7 +608,7 @@ struct TroubleshootingView: View {
 						Text("Unknown")
 					}
 				}
-				LabeledContent("Key size") {
+				CompatLabeledContent("Key size") {
 					if let info = identityKeyInfo, info.keySizeBits > 0 {
 						Text("\(info.keySizeBits) bits")
 					}
@@ -664,7 +667,7 @@ struct TroubleshootingView: View {
 		self.hasLegacyDatabase = appState.client.hasLegacyDatabase()
 		self.hasMigratedLegacyDatabase = appState.client.hasMigratedLegacyDatabase()
 
-		let path = SushitrainApp.configDirectoryURL().appending(path: "index-v2", directoryHint: .isDirectory)
+		let path = SushitrainApp.configDirectoryURL().compatAppending(path: "index-v2", directoryHint: .isDirectory)
 		do {
 			// Calculate database size
 			let fileManager = FileManager.default

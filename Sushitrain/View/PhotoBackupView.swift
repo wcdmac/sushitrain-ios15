@@ -22,7 +22,7 @@ struct PhotoBackupProgressView: View {
 }
 
 struct PhotoBackupButton: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@ObservedObject var photoBackup: PhotoBackup
 
 	var body: some View {
@@ -93,7 +93,7 @@ struct PhotoBackupStatusView: View {
 }
 
 struct PhotoBackupSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@ObservedObject var photoBackup: PhotoBackup
 
@@ -145,7 +145,7 @@ struct PhotoBackupSettingsView: View {
 					}
 					.pickerStyle(.menu)
 					.disabled(photoBackup.isBackingUp)
-					.onChange(of: photoBackup.selectedAlbumID) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+					.onChange(of: photoBackup.selectedAlbumID) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 				}
 				else if authorizationStatus == .denied || authorizationStatus == .restricted {
 					Text("Synctrain cannot access your photo library right now")
@@ -171,7 +171,7 @@ struct PhotoBackupSettingsView: View {
 					}
 					.pickerStyle(.menu)
 					.disabled(photoBackup.isBackingUp || photoBackup.selectedAlbumID.isEmpty)
-					.onChange(of: photoBackup.selectedFolderID) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+					.onChange(of: photoBackup.selectedFolderID) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 				}
 			} header: {
 				Text("Copy photos")
@@ -204,7 +204,7 @@ struct PhotoBackupSettingsView: View {
 						})
 				)
 				.disabled(photoBackup.isBackingUp || photoBackup.selectedAlbumID.isEmpty)
-				.onChange(of: photoBackup.categories) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+				.onChange(of: photoBackup.categories) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 
 				Toggle(
 					"Live photos",
@@ -227,7 +227,7 @@ struct PhotoBackupSettingsView: View {
 
 			// Path in folder
 			Section {
-				LabeledContent {
+				CompatLabeledContent {
 					TextField("", text: photoBackup.$subDirectoryPath, prompt: Text("(Top level)"))
 						.multilineTextAlignment(.trailing)
 						#if os(iOS)
@@ -235,18 +235,18 @@ struct PhotoBackupSettingsView: View {
 							.autocorrectionDisabled()
 							.autocapitalization(.none)
 						#endif
-						.onChange(of: photoBackup.subDirectoryPath) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+						.onChange(of: photoBackup.subDirectoryPath) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 				} label: {
 					Text("Path in folder")
 				}
 
 				PhotoFolderStructureView(folderStructure: photoBackup.$folderStructure)
 					.disabled(photoBackup.isBackingUp)
-					.onChange(of: photoBackup.folderStructure) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+					.onChange(of: photoBackup.folderStructure) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 
 				Text("Example file location in folder: ")
 					+ Text("\(photoBackup.subDirectoryPath)/\(photoBackup.folderStructure.examplePath)")
-					.monospaced()
+					.compatMonospaced()
 
 			} footer: {
 				Text(
@@ -259,7 +259,7 @@ struct PhotoBackupSettingsView: View {
 				Section {
 					PhotoBackupTimeZoneView(timeZone: photoBackup.$timeZone)
 						.disabled(photoBackup.isBackingUp)
-						.onChange(of: photoBackup.timeZone) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+						.onChange(of: photoBackup.timeZone) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 				} footer: {
 					PhotoBackupTimeZoneExplainerView(timeZone: photoBackup.timeZone)
 				}
@@ -278,7 +278,7 @@ struct PhotoBackupSettingsView: View {
 					photoBackup.isBackingUp || self.authorizationStatus != .authorized
 						|| photoBackup.selectedAlbumID.isEmpty
 				)
-				.onChange(of: photoBackup.savedAlbumID) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+				.onChange(of: photoBackup.savedAlbumID) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 			} header: {
 				Text("After saving")
 			} footer: {
@@ -292,7 +292,7 @@ struct PhotoBackupSettingsView: View {
 			// Remove from source
 			Section {
 				Toggle("Remove saved photos from source", isOn: photoBackup.$purgeEnabled)
-					.onChange(of: photoBackup.purgeEnabled) { _, _ in photoBackup.resetLastSuccessfulChangeToken() }
+					.onChange(of: photoBackup.purgeEnabled) { _ in photoBackup.resetLastSuccessfulChangeToken() }
 
 				if photoBackup.purgeEnabled {
 					Stepper(
@@ -347,7 +347,7 @@ struct PhotoBackupSettingsView: View {
 			Section {
 				Toggle("Save all photos in a burst", isOn: photoBackup.$includeAllBurstAssets)
 					.disabled(photoBackup.isBackingUp || photoBackup.selectedAlbumID.isEmpty)
-					.onChange(of: photoBackup.includeAllBurstAssets) { _, _ in
+					.onChange(of: photoBackup.includeAllBurstAssets) { _ in
 						photoBackup.resetLastSuccessfulChangeToken()
 					}
 			} footer: {
@@ -359,7 +359,7 @@ struct PhotoBackupSettingsView: View {
 			Section {
 				Toggle("Save photo adjustment data (AAE files)", isOn: photoBackup.$includeAAESidecars)
 					.disabled(photoBackup.isBackingUp || photoBackup.selectedAlbumID.isEmpty)
-					.onChange(of: photoBackup.includeAAESidecars) { _, _ in
+					.onChange(of: photoBackup.includeAAESidecars) { _ in
 						photoBackup.resetLastSuccessfulChangeToken()
 					}
 			} footer: {

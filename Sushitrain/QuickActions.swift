@@ -63,7 +63,7 @@ class QuickActionService: ObservableObject {
 
 			rehideHiddenFoldersTask = Task { [weak self] in
 				do {
-					try await Task.sleep(for: .seconds(30))
+					try await try await compatTaskSleep(seconds: 30)
 				}
 				catch {
 					return

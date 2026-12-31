@@ -16,7 +16,7 @@ struct DeviceView: View {
 		var id: Self { self }
 	}
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 
 	@State private var selectedTab: DeviceViewTab = .general
@@ -59,11 +59,11 @@ struct DeviceView: View {
 				#endif
 			}
 			else {
-				ContentUnavailableView("Unknown device", systemImage: "externaldrive.badge.questionmark")
+				CompatContentUnavailableView("Unknown device", systemImage: "externaldrive.badge.questionmark")
 			}
 		}
 		.sheet(item: $editSharingWith) { withFolder in
-			NavigationStack {
+			CompatNavigationStack {
 				ShareFolderWithDeviceDetailsView(
 					folder: withFolder,
 					deviceID: self.device.deviceID()
@@ -110,7 +110,7 @@ struct DeviceView: View {
 	}
 
 	@ViewBuilder private func generalTab() -> some View {
-		LabeledContent {
+		CompatLabeledContent {
 			TextField(
 				"",
 				text: Binding(
@@ -169,7 +169,7 @@ struct DeviceView: View {
 					set: { trusted in try? device.setIntroducer(trusted) }))
 
 			if let introducedBy = device.introducedBy() {
-				LabeledContent("Introduced by") {
+				CompatLabeledContent("Introduced by") {
 					Text(introducedBy.displayName)
 				}
 			}
@@ -252,7 +252,7 @@ struct DeviceView: View {
 			if connectionStats != nil || latency != nil || !lastAddress.isEmpty {
 				Section("Connection details") {
 					if let latency, !latency.isNaN {
-						LabeledContent("Latency") {
+						CompatLabeledContent("Latency") {
 							HStack {
 								Spacer()
 								Text("\(Int(latency * 1000)) ms")
@@ -262,8 +262,8 @@ struct DeviceView: View {
 					}
 
 					if !lastAddress.isEmpty {
-						LabeledContent("Last address") {
-							Text(lastAddress).monospaced()
+						CompatLabeledContent("Last address") {
+							Text(lastAddress).compatMonospaced()
 						}.contextMenu {
 							Button("Copy to clipboard", systemImage: "doc.on.doc") {
 								writeTextToPasteboard(lastAddress)
@@ -272,16 +272,16 @@ struct DeviceView: View {
 					}
 
 					if let connectionStats {
-						LabeledContent("Connections") {
+						CompatLabeledContent("Connections") {
 							Text(verbatim: connectionStats.formattedConnectionCount)
 						}
 
 						if !connectionStats.clientVersion.isEmpty {
-							LabeledContent("Version", value: connectionStats.clientVersion)
+							CompatLabeledContent("Version", value: connectionStats.clientVersion)
 						}
 
 						if !connectionStats.crypto.isEmpty {
-							LabeledContent("Crypto", value: connectionStats.crypto)
+							CompatLabeledContent("Crypto", value: connectionStats.crypto)
 						}
 					}
 				}
@@ -294,7 +294,7 @@ struct DeviceView: View {
 				showAddresses = true
 			}
 			.sheet(isPresented: $showAddresses) {
-				NavigationStack {
+				CompatNavigationStack {
 					DeviceAddressesView(device: device)
 						.toolbar {
 							SheetButton(role: .done) {
@@ -351,7 +351,6 @@ struct DeviceView: View {
 		.listRowBackground(Color.clear)
 		.background(Color.clear)
 		.labelsHidden()
-		.scrollContentBackground(.hidden)
 		.listRowInsets(
 			EdgeInsets(
 				top: 0,
@@ -385,7 +384,7 @@ private struct DeviceConnectionWarningSettingsView: View {
 				}))
 
 		if !userSettings.ignoreLongTimeNoSeeDevices.contains(deviceID) {
-			LabeledContent("Warning interval (hours)") {
+			CompatLabeledContent("Warning interval (hours)") {
 				TextField(
 					"",
 					value: Binding(
@@ -415,7 +414,7 @@ private struct DeviceConnectionWarningSettingsView: View {
 
 private struct DeviceAddressesView: View {
 	var device: SushitrainPeer
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var addresses: [String] = []
 	@State private var error: String? = nil
 	@State private var loading: Bool? = nil

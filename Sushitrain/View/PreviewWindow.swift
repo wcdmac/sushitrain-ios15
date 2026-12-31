@@ -20,7 +20,7 @@ import SwiftUI
 	// A floating preview window (that can be 'detached' from the file preview sheet
 	struct PreviewWindow: View {
 		let preview: Preview
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 
 		@State private var entry: SushitrainEntry? = nil
 		@State private var siblings: [SushitrainEntry] = []
@@ -44,7 +44,7 @@ import SwiftUI
 			.onAppear {
 				self.update()
 			}
-			.onChange(of: self.preview) {
+			.onChange(of: self.preview) { _ in
 				self.update()
 			}
 			.toolbarTitleDisplayMode(.inline)

@@ -15,7 +15,7 @@ private enum ExternalSharingTypeBare: Equatable, Hashable {
 
 struct ExternalSharingSettingsView: View {
 	var folder: SushitrainFolder
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@State private var settings: ExternalSharingType = .none
 
@@ -91,7 +91,7 @@ struct ExternalSharingSettingsView: View {
 		.onAppear {
 			self.settings = FolderSettingsManager.shared.settingsFor(folderID: folder.folderID).externalSharing
 		}
-		.onChange(of: settings) { (_, nv) in
+		.onChange(of: settings) { nv in
 			FolderSettingsManager.shared.mutateSettingsFor(folderID: folder.folderID) { fs in
 				fs.externalSharing = self.settings
 			}
@@ -104,7 +104,7 @@ private struct UnencryptedSharingSettingsView: View {
 
 	var body: some View {
 		Section {
-			LabeledContent {
+			CompatLabeledContent {
 				TextField(
 					"",
 					text: Binding(
@@ -123,7 +123,7 @@ private struct UnencryptedSharingSettingsView: View {
 				Text("Public URL")
 			}
 
-			LabeledContent {
+			CompatLabeledContent {
 				TextField(
 					"",
 					text: Binding(
@@ -158,7 +158,7 @@ private struct UnencryptedSharingSettingsView: View {
 private struct EncryptedSharingSettingsView: View {
 	let folder: SushitrainFolder
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Binding var settings: ExternalSharingEncrypted
 
 	private var encryptedPeers: [(SushitrainPeer, String)] {
@@ -179,7 +179,7 @@ private struct EncryptedSharingSettingsView: View {
 			}
 
 			// Public URL base
-			LabeledContent {
+			CompatLabeledContent {
 				TextField("", text: Binding(get: { settings.url }, set: { settings.url = $0 }))
 					.multilineTextAlignment(.trailing)
 					.autocorrectionDisabled()
@@ -193,7 +193,7 @@ private struct EncryptedSharingSettingsView: View {
 
 			// Blob URL
 			if settings.format == .linkthing {
-				LabeledContent {
+				CompatLabeledContent {
 					TextField(
 						"",
 						text: Binding(get: { settings.blobURL }, set: { settings.blobURL = $0 })
@@ -210,7 +210,7 @@ private struct EncryptedSharingSettingsView: View {
 			}
 
 			// Folder password
-			LabeledContent {
+			CompatLabeledContent {
 				HStack {
 					TextField(
 						"",

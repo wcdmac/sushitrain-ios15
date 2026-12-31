@@ -401,7 +401,7 @@ enum PersistentCacheType {
 		let localPath = self.persistentCache.localPathFor(cacheKey: cacheKey)
 		if diskCacheEnabled, let localPath = localPath {
 			try await Task.detached(priority: .utility) {
-				try FileManager.default.removeItem(atPath: localPath.path(percentEncoded: false))
+				try FileManager.default.removeItem(atPath: localPath.compatPath(percentEncoded: false))
 			}.value
 		}
 	}
@@ -428,7 +428,7 @@ enum PersistentCacheType {
 		}
 
 		if self.diskCacheEnabled, let url = self.persistentCache.localPathFor(cacheKey: cacheKey) {
-			let path = url.path(percentEncoded: false)
+			let path = url.compatPath(percentEncoded: false)
 			if await Self.diskImageExists(path: path) {
 				if let image = await Self.loadDiskImage(path: path) {
 					self.setMemoryCacheOnly(image: image, cacheKey: cacheKey)
@@ -510,7 +510,7 @@ enum PersistentCacheType {
 		if self.diskCacheEnabled,
 			let url = self.persistentCache.localPathFor(cacheKey: cacheKey)
 		{
-			let path = url.path(percentEncoded: false)
+			let path = url.compatPath(percentEncoded: false)
 			if await Task.detached(priority: .utility, operation: { FileManager.default.fileExists(atPath: path) }).value {
 				return true
 			}

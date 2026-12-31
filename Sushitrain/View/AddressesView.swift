@@ -143,7 +143,7 @@ private struct AddressView: View {
 
 			Section {
 				// Host
-				LabeledContent {
+				CompatLabeledContent {
 					TextField(
 						"",
 						text: Binding(
@@ -192,7 +192,7 @@ private struct AddressView: View {
 				}
 
 				// Port
-				LabeledContent {
+				CompatLabeledContent {
 					TextField(
 						"",
 						text: Binding(
@@ -222,7 +222,7 @@ private struct AddressView: View {
 
 				if urlComponents.scheme == "relay" {
 					// Relay ID
-					LabeledContent {
+					CompatLabeledContent {
 						TextField(
 							"",
 							text: Binding(
@@ -242,7 +242,7 @@ private struct AddressView: View {
 									url.queryItems = qi
 									self.address = url.string ?? ""
 								}), prompt: Text("")
-						).multilineTextAlignment(.trailing).monospaced()
+						).multilineTextAlignment(.trailing).compatMonospaced()
 							#if os(iOS)
 								.keyboardType(.asciiCapable).autocorrectionDisabled().autocapitalization(.none)
 							#endif
@@ -251,7 +251,7 @@ private struct AddressView: View {
 					}
 
 					// Access token
-					LabeledContent {
+					CompatLabeledContent {
 						TextField(
 							"",
 							text: Binding(
@@ -269,7 +269,7 @@ private struct AddressView: View {
 									url.queryItems = qi
 									self.address = url.string ?? ""
 								}), prompt: Text("")
-						).multilineTextAlignment(.trailing).monospaced()
+						).multilineTextAlignment(.trailing).compatMonospaced()
 							#if os(iOS)
 								.keyboardType(.asciiCapable).autocorrectionDisabled().autocapitalization(.none)
 							#endif
@@ -294,7 +294,7 @@ private struct AddressView: View {
 								self.editingHost = nil
 								self.address = $0
 							})
-					).frame(maxWidth: .infinity).monospaced().multilineTextAlignment(.leading)
+					).frame(maxWidth: .infinity).compatMonospaced().multilineTextAlignment(.leading)
 						#if os(iOS)
 							.autocorrectionDisabled().autocapitalization(.none)
 						#endif
@@ -312,7 +312,7 @@ private struct AddressView: View {
 }
 
 struct AddressesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let addresses: [String]
 	let onChange: ([String]) -> ()?
 	var addressType: AddressType

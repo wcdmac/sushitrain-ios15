@@ -7,10 +7,10 @@ import SwiftUI
 import SushitrainCore
 
 private struct FolderMetricView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let metric: FolderMetric
 	let folder: SushitrainFolder
-	@ObservationIgnored let bytesFormatter = ByteCountFormatter()
+	let bytesFormatter = ByteCountFormatter()
 	@State private var stats: SushitrainFolderStats? = nil
 
 	var body: some View {
@@ -167,7 +167,7 @@ struct FoldersList: View {
 	@ObservedObject var userSettings: AppUserSettings
 	var onAdd: ((AddFolder) -> Void)? = nil
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@State private var discoveredFolders: [SushitrainPendingFolder] = []
 	@State private var foldersByGroup: [String: [SushitrainFolder]] = [:]
@@ -224,7 +224,7 @@ struct FoldersList: View {
 		}
 		#if os(iOS)
 			.sheet(item: $showSettingsFor) { folder in
-				NavigationStack {
+				CompatNavigationStack {
 					FolderView(folder: folder)
 					.toolbar {
 						SheetButton(role: .save) {
@@ -297,7 +297,7 @@ struct FoldersList: View {
 }
 
 struct FoldersView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@State private var addFolder: AddFolder? = nil
 
@@ -309,11 +309,11 @@ struct FoldersView: View {
 			}
 		)
 		.navigationTitle("Folders")
-		.navigationDestination(for: Route.self) { r in
+		.compatNavigationDestination(for: Route.self, path: $foldersTabRouteManager.route) { r in
 			RouteView(route: r)
 		}
 		.sheet(item: $addFolder) { addFolder in
-			NavigationStack {
+			CompatNavigationStack {
 				AddFolderView(
 					adding: addFolder,
 					shown: Binding(

@@ -93,6 +93,11 @@ struct CompatLabeledContent<Label: View, Content: View>: View {
 		self.content = content()
 	}
 
+	init(_ title: String, value: String) where Label == Text, Content == Text {
+		self.label = Text(title)
+		self.content = Text(value)
+	}
+
 	var body: some View {
 		if #available(iOS 16, macOS 13, *) {
 			LabeledContent {
@@ -123,5 +128,15 @@ func compatTaskSleep(milliseconds: Double) async throws {
 		try await Task.sleep(for: .milliseconds(milliseconds))
 	} else {
 		try await Task.sleep(nanoseconds: UInt64(milliseconds * 1_000_000))
+	}
+}
+
+extension View {
+	func ifAvailableFileMover(isPresented: Binding<Bool>, file: URL, onCompletion: @escaping (Result<URL, Error>) -> Void) -> some View {
+		if #available(iOS 16, macOS 13, *) {
+			return self.fileMover(isPresented: isPresented, file: file, onCompletion: onCompletion)
+		} else {
+			return self
+		}
 	}
 }

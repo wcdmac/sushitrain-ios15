@@ -39,7 +39,7 @@ import SwiftUI
 					// Left pane: Encryption settings
 					Form {
 						Section("Encrypted folder") {
-							LabeledContent("Folder") {
+							CompatLabeledContent("Folder") {
 								HStack {
 									Text(sourceURL?.lastPathComponent ?? "")
 									Button("Select...") {
@@ -49,11 +49,11 @@ import SwiftUI
 								}
 							}
 
-							LabeledContent("Folder ID") {
+							CompatLabeledContent("Folder ID") {
 								TextField("", text: $folderID).textFieldStyle(.roundedBorder)
 							}
 
-							LabeledContent("Encryption password") {
+							CompatLabeledContent("Encryption password") {
 								TextField("", text: $folderPassword).textFieldStyle(.roundedBorder).textContentType(.password)
 							}
 
@@ -64,7 +64,7 @@ import SwiftUI
 						}
 
 						Section("\(selectedURLs.count) files selected") {
-							LabeledContent("Folder") {
+							CompatLabeledContent("Folder") {
 								HStack {
 									Text(destURL?.lastPathComponent ?? "")
 									Button("Select...") {
@@ -95,7 +95,7 @@ import SwiftUI
 							ProgressView()
 						}
 						else if let e = error {
-							ContentUnavailableView {
+							CompatContentUnavailableView {
 								Label("Could not decrypt folder", systemImage: "exclamationmark.triangle.fill")
 							} description: {
 								Text(e.localizedDescription)
@@ -111,7 +111,7 @@ import SwiftUI
 							.id(searchText)
 						}
 						else {
-							ContentUnavailableView {
+							CompatContentUnavailableView {
 								Label("No encrypted folder selected", systemImage: "questionmark.folder")
 							}
 						}
@@ -142,10 +142,10 @@ import SwiftUI
 				}
 				.navigationTitle(self.sourceURL?.lastPathComponent ?? String(localized: "Decrypt folder"))
 				.searchable(text: $searchText, prompt: "Zoek bestand...")
-				.onChange(of: sourceURL) { (_, _) in
+				.onChange(of: sourceURL) { _ in
 					self.refresh()
 				}
-				.onChange(of: searchText) { (_, _) in
+				.onChange(of: searchText) { _ in
 					self.updateSearch()
 				}
 				.alert("Decryption completed", isPresented: $showSuccessMessage) {
@@ -169,8 +169,8 @@ import SwiftUI
 					if c.lastPathComponent.hasPrefix(".") {
 						continue
 					}
-					let rootPath = self.sourceURL!.path(percentEncoded: false)
-					let filePath = c.path(percentEncoded: false)
+					let rootPath = self.sourceURL!.compatPath(percentEncoded: false)
+					let filePath = c.compatPath(percentEncoded: false)
 					var error: NSError? = nil
 					let trimmedPath = String(filePath.trimmingPrefix(rootPath))
 					if trimmedPath.starts(with: ".stfolder") {
@@ -210,16 +210,16 @@ import SwiftUI
 								continue
 							}
 
-							let rootPath = sourceURL!.path(percentEncoded: false)
-							let filePath = entry.url.path(percentEncoded: false)
+							let rootPath = sourceURL!.compatPath(percentEncoded: false)
+							let filePath = entry.url.compatPath(percentEncoded: false)
 							let trimmedPath = String(filePath.trimmingPrefix(rootPath))
 							let encryptedPath = EncryptedFilePath(trimmedPath)
 							Log.info("Decrypt \(trimmedPath) \(sourceURL!) \(destURL!) \(entry.version ?? "current version")")
 							try folderKey?.decryptFile(
-								sourceURL?.path(percentEncoded: false),
+								sourceURL?.compatPath(percentEncoded: false),
 								encryptedPathWithVersion: encryptedPath.actualPath,
 								encryptedPathWithoutVersion: encryptedPath.pathWithoutVersion,
-								destRoot: destURL?.path(percentEncoded: false),
+								destRoot: destURL?.compatPath(percentEncoded: false),
 								keepFolderStructure: keepFolderStructure
 							)
 						}

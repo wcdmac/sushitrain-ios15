@@ -8,7 +8,7 @@ import SwiftUI
 import SushitrainCore
 
 struct SelectiveFolderView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.showToast) private var showToast
 
 	var folder: SushitrainFolder
@@ -43,7 +43,7 @@ struct SelectiveFolderView: View {
 				ProgressView()
 			}
 			else if selectedPaths.isEmpty {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"No files selected", systemImage: "pin.slash.fill",
 					description: Text(
 						"To keep files on this device, navigate to a file and select 'keep on this device'. Selected files will appear here."
@@ -181,10 +181,10 @@ struct SelectiveFolderView: View {
 				await self.update()
 			}
 		}
-		.onChange(of: self.searchString) {
+		.onChange(of: self.searchString) { _ in
 			self.updateFilter()
 		}
-		.onChange(of: appState.eventCounter) {
+		.onChange(of: appState.eventCounter) { _ in
 			// Doesn't really need to do anything, just re-render the view (it relies on folder.isIdleOrSyncing which
 			// cannot be observed directly for changes)
 		}
@@ -493,7 +493,7 @@ private struct IntermediateSelectiveFileView: View {
 
 /// Entry in the list that is explicitly selected itself
 private struct SelectedFileView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let entry: SushitrainEntry
 	let folder: SushitrainFolder
 	let deselect: () -> Void
@@ -512,7 +512,7 @@ private struct SelectedFileView: View {
 
 						if fa.isEmpty {
 							Text("Only copy")
-								.foregroundStyle(.orange).bold()
+								.foregroundStyle(.orange).compatBold()
 								.padding(.all, 3).overlay(
 									RoundedRectangle(
 										cornerRadius: 3

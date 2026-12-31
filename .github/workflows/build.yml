@@ -49,7 +49,20 @@ jobs:
 
       - name: Build for iOS and macOS
         run: |
-          make ios mac
+          set -o pipefail
+          make ios mac 2>&1 | tee /tmp/sushitrain-build.log
+
+      - name: Publish build log on failure
+        if: failure() && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-logs
+          mkdir -p logs
+          cp /tmp/sushitrain-build.log "logs/build-${{ github.sha }}.log" || true
+          git add -f "logs/build-${{ github.sha }}.log"
+          git commit -m "CI build log for ${{ github.sha }}" || true
+          git push -f origin ci-logs
 
       - name: Package iOS IPA
         run: |

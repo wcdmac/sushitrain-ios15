@@ -205,37 +205,37 @@ struct SyncState: Equatable {
 	}
 }
 
-@Observable @MainActor class AppState {
+@MainActor class AppState: ObservableObject {
 	private static let currentOnboardingVersion = 1
 
-	@ObservationIgnored nonisolated let client: SushitrainClient
-	@ObservationIgnored var photoBackup = PhotoBackup()
-	@ObservationIgnored var changePublisher = PassthroughSubject<Void, Never>()
-	@ObservationIgnored var pathMonitor: NWPathMonitor? = nil
-	@ObservationIgnored var pingTimer: Timer? = nil
+	nonisolated let client: SushitrainClient
+	var photoBackup = PhotoBackup()
+	var changePublisher = PassthroughSubject<Void, Never>()
+	var pathMonitor: NWPathMonitor? = nil
+	var pingTimer: Timer? = nil
 
-	var isLoggingToFile: Bool = false
+	@Published var isLoggingToFile: Bool = false
 
-	private(set) var userSettings = AppUserSettings()
-	private(set) var appPersistentStatistics = AppPersistentStatistics()
-	private(set) var localDeviceID: String = ""
-	private(set) var eventCounter: Int = 0
-	fileprivate(set) var folderScanRevisions: [String: Int] = [:]
-	private(set) var foldersWithExtraFiles: [String] = []
-	private(set) var startupState: AppStartupState = .notStarted
+	@Published private(set) var userSettings = AppUserSettings()
+	@Published private(set) var appPersistentStatistics = AppPersistentStatistics()
+	@Published private(set) var localDeviceID: String = ""
+	@Published private(set) var eventCounter: Int = 0
+	@Published fileprivate(set) var folderScanRevisions: [String: Int] = [:]
+	@Published private(set) var foldersWithExtraFiles: [String] = []
+	@Published private(set) var startupState: AppStartupState = .notStarted
 	// Client.Load holds the core mutex until database loading/migration finishes.
 	// Keep startup callbacks from querying the partially initialized core.
-	@ObservationIgnored private var hasLoadedClient = false
-	private(set) var isMigratedToNewDatabase: Bool = false
-	private(set) var syncState: SyncState = SyncState(isDownloading: false, isUploading: false, connectedPeerCount: 0)
-	private(set) var launchedAt = Date.now
-	private(set) var maintenanceManager: MaintenanceManager!
+	private var hasLoadedClient = false
+	@Published private(set) var isMigratedToNewDatabase: Bool = false
+	@Published private(set) var syncState: SyncState = SyncState(isDownloading: false, isUploading: false, connectedPeerCount: 0)
+	@Published private(set) var launchedAt = Date()
+	@Published private(set) var maintenanceManager: MaintenanceManager!
 
-	fileprivate(set) var discoveredDevices: [String: [String]] = [:]
-	fileprivate(set) var resolvedListenAddresses = Set<String>()
-	fileprivate(set) var lastChanges: [SushitrainChange] = []
-	fileprivate(set) var currentNetworkPath: NWPath? = nil
-	private(set) var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+	@Published fileprivate(set) var discoveredDevices: [String: [String]] = [:]
+	@Published fileprivate(set) var resolvedListenAddresses = Set<String>()
+	@Published fileprivate(set) var lastChanges: [SushitrainChange] = []
+	@Published fileprivate(set) var currentNetworkPath: NWPath? = nil
+	@Published private(set) var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
 
 	private let documentsDirectory: URL
 	private let configDirectory: URL
@@ -246,12 +246,12 @@ struct SyncState: Equatable {
 	#if os(iOS)
 		// Notification-service IPC can block even for APIs with completion handlers.
 		nonisolated private static let badgeUpdateQueue = DispatchQueue(label: "nl.t-shaped.sushitrain.badge", qos: .utility)
-		@ObservationIgnored var backgroundManager: BackgroundManager!
-		@ObservationIgnored private var lingerManager: LingerManager!
+		var backgroundManager: BackgroundManager!
+		private var lingerManager: LingerManager!
 	#endif
 
-	private(set) var isSuspended = false
-	@ObservationIgnored var streamingManager = StreamingManager()
+	@Published private(set) var isSuspended = false
+	var streamingManager = StreamingManager()
 
 	static private var defaultIgnoredExtraneousFiles = [
 		".DS_Store", "Thumbs.db", "desktop.ini", ".Trashes", ".Spotlight-V100",
@@ -352,7 +352,7 @@ struct SyncState: Equatable {
 				if let bm = try BookmarkManager.shared.resolveBookmark(folderID: folderID) {
 					Log.info("We have a bookmark for folder \(folderID): \(bm)")
 					if let folder = client.folder(withID: folderID) {
-						let resolvedPath = bm.path(percentEncoded: false)
+						let resolvedPath = bm.compatPath(percentEncoded: false)
 						let oldPath = folder.path()
 						if oldPath != resolvedPath {
 							Log.info(
@@ -473,7 +473,7 @@ struct SyncState: Equatable {
 			// We just came out of onboarding, update the version so it is not shown again
 			userSettings.forceOnboardingOnNextStartup = false
 			userSettings.onboardingVersionShown = Self.currentOnboardingVersion
-			try? await Task.sleep(for: .seconds(1))
+			try? await try await compatTaskSleep(seconds: 1)
 		}
 
 		do {
@@ -1079,8 +1079,8 @@ struct SyncState: Equatable {
 	}
 
 	func isInsideDocumentsFolder(_ url: URL) -> Bool {
-		return url.resolvingSymlinksInPath().path(percentEncoded: false)
-			.hasPrefix(documentsDirectory.resolvingSymlinksInPath().path(percentEncoded: false))
+		return url.resolvingSymlinksInPath().compatPath(percentEncoded: false)
+			.hasPrefix(documentsDirectory.resolvingSymlinksInPath().compatPath(percentEncoded: false))
 	}
 
 	static func requestNotificationPermissionIfNecessary() {

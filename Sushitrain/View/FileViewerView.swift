@@ -38,7 +38,7 @@ struct FileViewerView: View {
 
 		// iOS version has infinite scrolling
 		var body: some View {
-			NavigationStack {
+			CompatNavigationStack {
 				GeometryReader { reader in
 					ScrollView(.horizontal, showsIndicators: false) {
 						LazyHStack(spacing: 1.0) {
@@ -82,7 +82,7 @@ struct FileViewerView: View {
 	#else
 		// Mac version has back/forward buttons
 		var body: some View {
-			NavigationStack {
+			CompatNavigationStack {
 				if let file = file {
 					FileViewerContentView(file: file, isShown: $isShown, playFile: true, activePlayback: $activePlayback)
 						.navigationTitle(file.fileName())
@@ -172,7 +172,7 @@ struct FileViewerView: View {
 }
 
 private struct FileViewerContentView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var file: SushitrainEntry
 	@Binding var isShown: Bool
 	let playFile: Bool
@@ -185,7 +185,7 @@ private struct FileViewerContentView: View {
 	var body: some View {
 		Group {
 			if let e = error {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Cannot preview this file", systemImage: "exclamationmark.triangle.fill",
 					description: Text(e.localizedDescription)
 				)
@@ -232,18 +232,18 @@ private struct FileViewerContentView: View {
 							.opacity(0.5)
 							.blur(radius: 10.0)
 							ProgressView()
-								.progressViewStyle(.circular).controlSize(.extraLarge)
+								.progressViewStyle(.circular).controlSize(.large)
 						}
 					}
 				}
 				else {
-					ContentUnavailableView(
+					CompatContentUnavailableView(
 						"Cannot preview this file", systemImage: "document",
 						description: Text("Cannot show a preview for this type of file."))
 				}
 			}
 		}
-		.onChange(of: file, initial: true) { (_, nv) in
+		.onChange(of: file) { nv in
 			self.error = nil
 			self.loading = true
 			let isLocallyPresent = nv.isLocallyPresent()
@@ -362,13 +362,13 @@ private struct FileMediaPlayer: View {
 	}
 }
 
-@MainActor @Observable private final class MediaPlayback {
-	private(set) var player: AVPlayer?
-	private(set) var waiting = false
-	private(set) var bufferedSeconds: Double = 0
-	private(set) var canStart = false
-	private(set) var playbackError: String?
-	var downloadFirst = false
+@MainActor private final class MediaPlayback: ObservableObject {
+	@Published private(set) var player: AVPlayer?
+	@Published private(set) var waiting = false
+	@Published private(set) var bufferedSeconds: Double = 0
+	@Published private(set) var canStart = false
+	@Published private(set) var playbackError: String?
+	@Published var downloadFirst = false
 
 	private var temporaryFile: URL?
 	private var preparingPlayback = false
@@ -562,7 +562,7 @@ private struct FileMediaPlayer: View {
 				player.play()
 			}
 
-			try? await Task.sleep(for: .milliseconds(250))
+			try? await try await compatTaskSleep(milliseconds: 250)
 		}
 	}
 }

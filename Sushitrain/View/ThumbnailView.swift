@@ -14,7 +14,7 @@ struct ThumbnailView: View {
 	var scaleToFill: Bool = true
 	var generateOnDemand: Bool = true
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var showPreview = false
 	@State private var hasCachedThumbnail = false
 

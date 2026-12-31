@@ -12,7 +12,7 @@ struct ExtraFilesView: View {
 	private static let conflictFileMarker = ".sync-conflict"
 
 	var folder: SushitrainFolder
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.showToast) private var showToast
 
 	@State private var extraFiles: [String] = []
@@ -27,7 +27,7 @@ struct ExtraFilesView: View {
 	var body: some View {
 		Group {
 			if extraFiles.isEmpty {
-				ContentUnavailableView("No extra files found", systemImage: "checkmark.circle")
+				CompatContentUnavailableView("No extra files found", systemImage: "checkmark.circle")
 			}
 			else {
 				List {
@@ -305,7 +305,7 @@ private struct ExtraFileView: View {
 
 				Button("Show preview", systemImage: "text.page.badge.magnifyingglass") {
 					if let folderNativePath = folder.localNativeURL {
-						self.localItemURL = folderNativePath.appending(path: path)
+						self.localItemURL = folderNativePath.compatAppending(path: path)
 					}
 				}
 
@@ -361,7 +361,7 @@ private struct ExtraSubdirectoryView: View {
 			Divider()
 
 			Button(openInFilesAppLabel, systemImage: "arrow.up.forward.app") {
-				if let localURL = folder.localNativeURL?.appending(path: self.path, directoryHint: .isDirectory) {
+				if let localURL = folder.localNativeURL?.compatAppending(path: self.path, directoryHint: .isDirectory) {
 					openURLInSystemFilesApp(url: localURL)
 				}
 			}

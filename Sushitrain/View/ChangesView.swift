@@ -22,7 +22,7 @@ struct ChangesView: View {
 	@ObservedObject var userSettings: AppUserSettings
 
 	@State private var changes: [ChangeInfo] = []
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	#if os(macOS)
 		@State private var inspectedChange: ChangeInfo? = nil
@@ -71,18 +71,18 @@ struct ChangesView: View {
 			.task {
 				await self.update()
 			}
-			.onChange(of: userSettings.hideHiddenFolders) { _, _ in
+			.onChange(of: userSettings.hideHiddenFolders) { _ in
 				Task {
 					await self.update()
 				}
 			}
-			.onChange(of: appState.lastChanges) { _, _ in
+			.onChange(of: appState.lastChanges) { _ in
 				Task {
 					await self.update()
 				}
 			}
 			.navigationTitle("Recent changes")
-			.navigationDestination(item: $inspectedChange) { change in
+			.compatNavigationDestination(item: $inspectedChange) { change in
 				if let entry = change.entry {
 					EntryInfoView(entry: entry, showPath: true, siblings: nil)
 				}
@@ -108,7 +108,7 @@ struct ChangesView: View {
 			.task {
 				await self.update()
 			}
-			.onChange(of: appState.lastChanges) { _, _ in
+			.onChange(of: appState.lastChanges) { _ in
 				Task {
 					await self.update()
 				}
@@ -149,7 +149,7 @@ struct ChangesView: View {
 			VStack(alignment: .leading) {
 				Text("\(folder.displayName): \(change.path)")
 					.multilineTextAlignment(.leading)
-					.bold()
+					.compatBold()
 
 				if let dateString = change.time?.date()?.formatted() {
 					Text(dateString).dynamicTypeSize(.small)

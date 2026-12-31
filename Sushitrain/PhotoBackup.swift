@@ -286,7 +286,7 @@ enum PhotoBackupProgress {
 							Log.info("Nothing changed and not a full export, finishing early!")
 							DispatchQueue.main.async {
 								self.progress = .finished(savedAssets: nil, purgedAssets: nil)
-								self.lastCompletedDate = Date.now.timeIntervalSinceReferenceDate
+								self.lastCompletedDate = Date().timeIntervalSinceReferenceDate
 							}
 							return
 						}
@@ -445,7 +445,7 @@ enum PhotoBackupProgress {
 		var originalsToPurge: [PHAsset] = []
 		var assetsSavedSuccessfully: [PHAsset] = []
 		let structure = await self.folderStructure
-		let purgeCutoffDate = await Date.now - Double.maximum(Double(self.purgeAfterDays), 0.0) * 86400.0
+		let purgeCutoffDate = await Date() - Double.maximum(Double(self.purgeAfterDays), 0.0) * 86400.0
 		let isSelective = try folder.checkedIsSelective()
 		let myShortDeviceID = appState.client.shortDeviceID()
 		let purgeEnabled = await self.purgeEnabled
@@ -464,7 +464,7 @@ enum PhotoBackupProgress {
 			do {
 				Log.info("Asset: \(asset.originalFilename) \(asset.localIdentifier)")
 
-				if let cd = asset.creationDate, maxAgeInterval > 0 && Date.now.timeIntervalSince(cd) > maxAgeInterval {
+				if let cd = asset.creationDate, maxAgeInterval > 0 && Date().timeIntervalSince(cd) > maxAgeInterval {
 					// Skip, file is too old
 					return
 				}
@@ -476,7 +476,7 @@ enum PhotoBackupProgress {
 				// Determine target directory path
 				let assetDirectoryPath = asset.directoryPathInFolder(
 					structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
-				let dirInFolder = folderURL.appending(path: assetDirectoryPath.pathInFolder, directoryHint: .isDirectory)
+				let dirInFolder = folderURL.compatAppending(path: assetDirectoryPath.pathInFolder, directoryHint: .isDirectory)
 				let inFolderPath = asset.pathInFolder(structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone)
 				Log.info("- \(inFolderPath) \(dirInFolder) \(subDirectoryPath)")
 
@@ -518,7 +518,7 @@ enum PhotoBackupProgress {
 				try FileManager.default.createDirectory(at: dirInFolder, withIntermediateDirectories: true)
 
 				// Save asset if it doesn't exist already locally
-				let fileURL = folderURL.appending(path: inFolderPath.pathInFolder, directoryHint: .notDirectory)
+				let fileURL = folderURL.compatAppending(path: inFolderPath.pathInFolder, directoryHint: .notDirectory)
 				if !FileManager.default.fileExists(atPath: fileURL.path) || fullExport {
 					let resources = PHAssetResource.assetResources(for: asset)
 					let adjustment = resources.first { $0.type == .adjustmentData }
@@ -538,7 +538,7 @@ enum PhotoBackupProgress {
 							let editedExtension = (edited.originalFilename as NSString).pathExtension
 							let originalName = asset.fileNameInFolder(structure: structure)
 							let prefix = String(originalName.dropLast(asset.originalFilename.count))
-							let editedPath = assetDirectoryPath.appending(
+							let editedPath = assetDirectoryPath.appendingPathComponent(
 								prefix + editedStem + "." + editedExtension, isDirectory: false)
 							// Publish the original last: its presence is the incremental export completion marker.
 							resourceGroupsToExport.append(
@@ -577,7 +577,7 @@ enum PhotoBackupProgress {
 										if let cd = asset.creationDate {
 											try FileManager.default.setAttributes(
 												[FileAttributeKey.creationDate: cd, FileAttributeKey.modificationDate: cd],
-												ofItemAtPath: fileURL.path(percentEncoded: false))
+												ofItemAtPath: fileURL.compatPath(percentEncoded: false))
 										}
 
 										assetsSavedSuccessfully.append(asset)
@@ -605,14 +605,14 @@ enum PhotoBackupProgress {
 					let liveInFolderPath = asset.livePhotoPathInFolder(
 						structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone,
 						replaceExtension: livePhotoReplaceExtension)
-					let liveDirectoryURL = folderURL.appending(
+					let liveDirectoryURL = folderURL.compatAppending(
 						path: asset.livePhotoDirectoryPathInFolder(
 							structure: structure, subdirectoryPath: subDirectoryPath, timeZone: timeZone
 						)
 						.pathInFolder,
 						directoryHint: .isDirectory)
 					try FileManager.default.createDirectory(at: liveDirectoryURL, withIntermediateDirectories: true)
-					let liveFileURL = folderURL.appending(path: liveInFolderPath.pathInFolder, directoryHint: .notDirectory)
+					let liveFileURL = folderURL.compatAppending(path: liveInFolderPath.pathInFolder, directoryHint: .notDirectory)
 					Log.info("Found live photo \(asset.originalFilename) \(liveInFolderPath)")
 
 					if !FileManager.default.fileExists(atPath: liveFileURL.path) {
@@ -759,7 +759,7 @@ enum PhotoBackupProgress {
 					if let cd = asset.creationDate {
 						try FileManager.default.setAttributes(
 							[FileAttributeKey.creationDate: cd, FileAttributeKey.modificationDate: cd],
-							ofItemAtPath: destURL.path(percentEncoded: false))
+							ofItemAtPath: destURL.compatPath(percentEncoded: false))
 					}
 				}
 				catch {
@@ -773,7 +773,7 @@ enum PhotoBackupProgress {
 		// Finish resource groups before tagging or purging originals.
 		for (asset, resources) in resourceGroupsToExport {
 			for (resource, path) in resources {
-				let destination = folderURL.appending(path: path.pathInFolder, directoryHint: .notDirectory)
+				let destination = folderURL.compatAppending(path: path.pathInFolder, directoryHint: .notDirectory)
 				do {
 					try Task.checkCancellation()
 					try FileManager.default.createDirectory(
@@ -867,7 +867,7 @@ enum PhotoBackupProgress {
 
 		// Write 'last completed' date
 		let purgedAssetCountLet = purgedAssetCount
-		let completedDate = Date.now.timeIntervalSinceReferenceDate
+		let completedDate = Date().timeIntervalSinceReferenceDate
 		DispatchQueue.main.async {
 			self.lastCompletedDate = completedDate
 			self.progress = .finished(savedAssets: assets.count, purgedAssets: purgedAssetCountLet)
@@ -1028,7 +1028,7 @@ private struct EntryPath {
 	let url: URL
 
 	init(_ path: String = "", isDirectory: Bool) {
-		self.url = URL(filePath: "/" + path, directoryHint: isDirectory ? .isDirectory : .notDirectory)
+		self.url = URL(fileURLWithPath: "/" + path, isDirectory: isDirectory)
 	}
 
 	private init(url: URL) {
@@ -1041,7 +1041,7 @@ private struct EntryPath {
 
 	// Absolute path, not starting with a leading '/' (as accepted by SushitrainEntry.getFileInformation).
 	var pathInFolder: String {
-		return self.url.path(percentEncoded: false).withoutStartingSlash
+		return self.url.compatPath(percentEncoded: false).withoutStartingSlash
 	}
 }
 

@@ -7,7 +7,7 @@ import SwiftUI
 @preconcurrency import SushitrainCore
 
 struct DownloadsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var downloading: [DownloadingFolder] = []
 
 	private struct DownloadingFolder: Identifiable {
@@ -27,7 +27,7 @@ struct DownloadsView: View {
 	var body: some View {
 		List {
 			if downloading.isEmpty {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Not downloading", systemImage: "pause.circle",
 					description: Text("Currently no files are being downloaded from other devices.")
 				).frame(maxWidth: .infinity, alignment: .center)
@@ -39,7 +39,6 @@ struct DownloadsView: View {
 						ForEach(folder.files) { file in
 							ProgressView(value: file.progress.percentage, total: 1.0) {
 								Label("\(file.path)", systemImage: "arrow.down").foregroundStyle(.green)
-									.symbolEffect(.pulse, value: file.progress.percentage).frame(maxWidth: .infinity, alignment: .leading)
 									.multilineTextAlignment(.leading)
 							}.tint(.green)
 						}

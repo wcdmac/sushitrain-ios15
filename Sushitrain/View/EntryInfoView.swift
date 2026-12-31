@@ -33,7 +33,7 @@ struct EntryInfoView: View {
 	@State private var showArchive: SushitrainArchiveProtocol? = nil
 	@State private var showZIMBrowser = false
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	#if os(macOS)
 		@Environment(\.openURL) private var openURL
@@ -59,7 +59,7 @@ struct EntryInfoView: View {
 
 	var body: some View {
 		if entry.isDeleted() {
-			ContentUnavailableView("File was deleted", systemImage: "trash", description: Text("This file was deleted."))
+			CompatContentUnavailableView("File was deleted", systemImage: "trash", description: Text("This file was deleted."))
 		}
 		else {
 			Form {
@@ -135,7 +135,7 @@ struct EntryInfoView: View {
 			.navigationTitle(entry.fileName())
 			.errorAlert($selectionError)
 			.quickLookPreview(self.$localItemURL)
-			.navigationDestination(isPresented: $showZIMBrowser) {
+			.compatNavigationDestination(isPresented: $showZIMBrowser) {
 				BrowserWebView(folderID: folder.folderID, path: entry.path(), isZIM: true)
 					.navigationTitle(entry.fileName())
 			}
@@ -246,7 +246,7 @@ struct EntryInfoView: View {
 				await self.update()
 			}
 
-			.onChange(of: entry, initial: true) { _, _ in
+			.onChange(of: entry) { _ in
 				self.subdirectorySizeBytes = nil
 				self.fullyAvailableOnDevices = nil
 				self.showArchive = nil
@@ -258,7 +258,9 @@ struct EntryInfoView: View {
 
 	@ViewBuilder private func shareButton() -> some View {
 		if entry.isLocallyPresent() {
-			FileShareLink(file: entry)
+			if #available(iOS 16, macOS 13, *) {
+				FileShareLink(file: entry)
+			}
 		}
 		else {
 			Button("Share", systemImage: "square.and.arrow.up") {
@@ -493,7 +495,7 @@ struct EntryInfoView: View {
 	}
 
 	@ViewBuilder private func archiveSheet(archive: SushitrainArchiveProtocol) -> some View {
-		NavigationStack {
+		CompatNavigationStack {
 			ArchiveView(archive: archive, prefix: "")
 				.navigationTitle(entry.fileName())
 		}
@@ -505,7 +507,7 @@ struct EntryInfoView: View {
 	}
 
 	@ViewBuilder private func downloaderSheet(action: EntryDownloaderView.AfterDownloadAction) -> some View {
-		NavigationStack {
+		CompatNavigationStack {
 			EntryDownloaderView(file: entry, action: action)
 				#if os(iOS)
 					.navigationBarTitleDisplayMode(.inline)
@@ -527,7 +529,7 @@ struct EntryInfoView: View {
 	}
 
 	@ViewBuilder private func copyStreamingURLSheet() -> some View {
-		NavigationStack {
+		CompatNavigationStack {
 			self.streamingURLView()
 				.navigationTitle("Stream in another app")
 				.toolbar {
@@ -785,7 +787,7 @@ struct EntryInfoView: View {
 }
 
 private struct DownloadProgressView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let file: SushitrainEntry
 	let folder: SushitrainFolder
 
@@ -840,7 +842,7 @@ private struct DownloadProgressView: View {
 	private func updateProgress() {
 		self.lastProgress = self.progress
 		if let p = self.appState.client.getDownloadProgress(forFile: self.file.path(), folder: self.folder.folderID) {
-			self.progress = (Date.now, p)
+			self.progress = (Date(), p)
 		}
 		else {
 			self.progress = nil
@@ -870,7 +872,9 @@ struct FileSharingLinksView: View {
 		if entry.hasExternalSharingURL {
 			Group {
 				if let link = linkToUse {
-					ShareLink(item: link) { Label("Share external link", systemImage: "link.circle") }
+					if #available(iOS 16, macOS 13, *) {
+						ShareLink(item: link) { Label("Share external link", systemImage: "link.circle") }
+					}
 						#if os(macOS)
 							.buttonStyle(.link)
 						#endif
@@ -905,7 +909,7 @@ private struct StreamingURLView: View {
 
 	@State private var url: String = ""
 	@State private var copied = false
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	var body: some View {
 		Form {
@@ -959,7 +963,7 @@ private struct StreamingURLView: View {
 						)
 					#endif
 
-					Text(self.url).monospaced().textSelection(.enabled)
+					Text(self.url).compatMonospaced().textSelection(.enabled)
 
 					Button("Copy to clipboard", systemImage: copied ? "checkmark.circle.dotted" : "doc.on.doc") {
 						writeTextToPasteboard(self.url)

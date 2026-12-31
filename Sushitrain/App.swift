@@ -54,8 +54,8 @@ struct SushitrainApp: App {
 			documentsDirectory = try! FileManager.default.url(
 				for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
 		}
-		let documentsPath = documentsDirectory.path(percentEncoded: false)
-		let configPath = configDirectory.path(percentEncoded: false)
+		let documentsPath = documentsDirectory.compatPath(percentEncoded: false)
+		let configPath = configDirectory.compatPath(percentEncoded: false)
 		let enableLoggingToFile = UserDefaults.standard.bool(forKey: "loggingEnabled")
 		registerPhotoFilesystem()
 		SushitrainRegisterTrashHandler(SystemTrash())
@@ -190,14 +190,14 @@ struct SushitrainApp: App {
 				MainView(
 					topLevelRoute: folderID.wrappedValue == nil ? .start : .folder(folderID: folderID.wrappedValue!, prefix: nil),
 					initialColumnVisibility: folderID.wrappedValue == nil ? .doubleColumn : .detailOnly
-				).environment(appState)
+				).environmentObject(appState)
 			}
 
 			WindowGroup(id: "bookmark", for: URL.self) { [appState] bookmarkURL in
 				MainView(
 					topLevelRoute: bookmarkURL.wrappedValue.flatMap { Route(url: $0) } ?? .start,
 					initialColumnVisibility: .detailOnly
-				).environment(appState)
+				).environmentObject(appState)
 			}
 			.defaultLaunchBehavior(.suppressed)
 
@@ -205,7 +205,7 @@ struct SushitrainApp: App {
 				if appState.startupState == .started {
 					if let p = preview.wrappedValue {
 						PreviewWindow(preview: p)
-							.environment(appState)
+							.environmentObject(appState)
 					}
 				}
 			}
@@ -221,7 +221,7 @@ struct SushitrainApp: App {
 				#if os(iOS)
 					.modifier(IncomingFilesModifier())
 				#endif
-				.environment(appState)
+				.environmentObject(appState)
 				#if os(iOS)
 					.onReceive(memoryWarningPublisher) { _ in
 						self.onReceiveMemoryWarning()
@@ -241,14 +241,14 @@ struct SushitrainApp: App {
 		#if os(macOS)
 			.handlesExternalEvents(matching: ["*"])
 
-			.onChange(of: scenePhase, initial: true) { _, _ in
+			.onChange(of: scenePhase) { _ in
 				// Retain the scene's action once, so Dock clicks also work after all windows close.
 				if appDelegate.openWindow == nil {
 					appDelegate.openWindow = openWindow
 				}
 			}
 
-			.onChange(of: hideInDock, initial: true) { _ov, nv in
+			.onChange(of: hideInDock) { nv in
 				NSApp.setActivationPolicy(nv ? .accessory : .regular)
 				NSApp.activate(ignoringOtherApps: true)
 			}
@@ -261,7 +261,7 @@ struct SushitrainApp: App {
 		#if os(macOS)
 			Window("Import files", id: "import") {
 				IncomingFilesWindow(incoming: appDelegate.incomingFiles)
-					.environment(appState)
+					.environmentObject(appState)
 			}
 			.defaultLaunchBehavior(.suppressed)
 			.restorationBehavior(.disabled)
@@ -269,15 +269,15 @@ struct SushitrainApp: App {
 
 			// About window
 			Window("About Synctrain", id: "about") {
-				AboutView().environment(appState)
+				AboutView().environmentObject(appState)
 			}
 			.windowResizability(.contentSize)
 
 			// Support window
 			Window("Questions, support & feedback", id: "support") {
-				NavigationStack {
+				CompatNavigationStack {
 					SupportView()
-				}.environment(appState)
+				}.environmentObject(appState)
 			}
 			.windowResizability(.contentSize)
 
@@ -286,22 +286,22 @@ struct SushitrainApp: App {
 			MenuBarExtraView(appState: appState, hideInDock: $hideInDock)
 
 			Settings {
-				NavigationStack {
+				CompatNavigationStack {
 					TabbedSettingsView(hideInDock: $hideInDock)
-				}.environment(appState)
+				}.environmentObject(appState)
 			}
 			.windowResizability(.contentSize)
 
 			Window("Statistics", id: "stats") {
 				TotalStatisticsView(appPersistentStatistics: appState.appPersistentStatistics)
-					.environment(appState)
+					.environmentObject(appState)
 					.frame(minWidth: 320, maxWidth: 320, minHeight: 320)
 			}
 			.windowResizability(.contentSize)
 
 			Window("Synctrain", id: "singleMain") {
 				if appState.startupState == .started {
-					MainView().environment(appState)
+					MainView().environmentObject(appState)
 				}
 			}
 			.windowResizability(.contentSize)
@@ -376,15 +376,15 @@ struct SushitrainApp: App {
 
 		var body: some Scene {
 			Window("Settings...", id: "appSettings") {
-				NavigationStack {
+				CompatNavigationStack {
 					TabbedSettingsView(hideInDock: $hideInDock)
 				}
-			}.environment(appState)
+			}.environmentObject(appState)
 
 			MenuBarExtra("Synctrain", systemImage: self.menuIcon, isInserted: $hideInDock) {
 				if appState.startupState == .started {
 					OverallStatusView()
-						.environment(appState)
+						.environmentObject(appState)
 						.task {
 							await self.update()
 						}

@@ -11,7 +11,7 @@ import Combine
 class StreamingManager {
 	private var count: Int = 0
 	private var lock = NSLock()
-	@ObservationIgnored private(set) var changePublisher = PassthroughSubject<Bool, Never>()
+	private(set) var changePublisher = PassthroughSubject<Bool, Never>()
 
 	var isStreaming: Bool {
 		return self.lock.withLock {

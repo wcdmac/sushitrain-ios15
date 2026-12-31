@@ -27,7 +27,7 @@ private class FolderServer {
 }
 
 struct BrowserWebView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	let folderID: String
 	var path: String
@@ -61,7 +61,7 @@ struct BrowserWebView: View {
 				ProgressView()
 			}
 			if let err = self.error {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Cannot show this page", systemImage: "exclamationmark.triangle.fill", description: Text(err.localizedDescription)
 				)
 				.frame(maxWidth: .infinity, maxHeight: .infinity)

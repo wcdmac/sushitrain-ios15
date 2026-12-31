@@ -8,7 +8,7 @@ import QuickLook
 @preconcurrency import SushitrainCore
 
 struct BrowserListView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	#if os(iOS)
 		@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	#endif
@@ -43,7 +43,7 @@ struct BrowserListView: View {
 				}) {
 					FolderStatusView(folder: folder)
 				}.sheet(isPresented: $showStatistics) {
-					NavigationStack {
+					CompatNavigationStack {
 						FolderStatisticsView(folder: folder)
 							.toolbar {
 								SheetButton(role: .done) {
@@ -109,7 +109,7 @@ struct BrowserListView: View {
 }
 
 struct EntryView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let entry: SushitrainEntry
 	let folder: SushitrainFolder?
 	let siblings: [SushitrainEntry]
@@ -177,11 +177,11 @@ struct EntryView: View {
 							destination: EntryInfoView(entry: entry, showPath: self.folder == nil, siblings: siblings)
 						) { Label(entry.fileName(), systemImage: entry.systemImage) }
 					} preview: {
-						NavigationStack {  // to force the image to take up all available space
+						CompatNavigationStack {  // to force the image to take up all available space
 							VStack {
 								ThumbnailView(file: targetEntry, showFileName: false, showErrorMessages: false)
 									.frame(minWidth: 240, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
-									.environment(appState)  // Necessary because for some reason environment is not inherited
+									.environmentObject(appState)  // Necessary because for some reason environment is not inherited
 							}
 						}
 					}
@@ -293,7 +293,7 @@ struct EntryContextMenuWrapper<Content: View>: View {
 	}
 
 	@ViewBuilder private func downloaderSheet() -> some View {
-		NavigationStack {
+		CompatNavigationStack {
 			EntryDownloaderView(file: entry, action: .share)
 				#if os(iOS)
 					.navigationBarTitleDisplayMode(.inline)
@@ -387,11 +387,11 @@ struct EntryContextMenuWrapper<Content: View>: View {
 
 				ItemSelectToggleView(file: entry)
 			} preview: {
-				NavigationStack {  // to force the image to take up all available space
+				CompatNavigationStack {  // to force the image to take up all available space
 					VStack {
 						ThumbnailView(file: entry, showFileName: false, showErrorMessages: false)
 							.frame(minWidth: 240, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
-							.environment(appState)  // Necessary because for some reason environment is not inherited
+							.environmentObject(appState)  // Necessary because for some reason environment is not inherited
 					}
 				}
 			}
@@ -426,7 +426,9 @@ struct EntryShareButton: View {
 					if entry.isLocallyPresent()
 						&& (!entry.isDirectory() || folder.isSelective() == false || entry.isSelected())
 					{
-						FileShareLink(file: entry)
+						if #available(iOS 16, macOS 13, *) {
+							FileShareLink(file: entry)
+						}
 					}
 					else {
 						Button("Download...", systemImage: "square.and.arrow.down") {

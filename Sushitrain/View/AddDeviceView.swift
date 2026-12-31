@@ -8,7 +8,7 @@ import SushitrainCore
 import VisionKit
 
 struct AddDeviceView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@Binding var suggestedDeviceID: String
 	@Binding var shown: Bool
@@ -23,7 +23,7 @@ struct AddDeviceView: View {
 	@FocusState private var idFieldFocus: Bool
 
 	var body: some View {
-		NavigationStack {
+		CompatNavigationStack {
 			Form {
 				Section(replacingDevice != nil ? "New device identifier" : "Device identifier") {
 					HStack {
@@ -65,7 +65,7 @@ struct AddDeviceView: View {
 						if DataScannerViewController.isSupported
 							&& DataScannerViewController.isAvailable
 						{
-							NavigationStack {
+							CompatNavigationStack {
 								QRScannerViewRepresentable(
 									scannedText: $deviceID,
 									shouldStartScanning: $showQRScanner,

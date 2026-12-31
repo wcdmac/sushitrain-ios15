@@ -120,6 +120,51 @@ struct CompatNavigationDestinationItemModifier<Item: Hashable, Destination: View
 	}
 }
 
+struct CompatNavigationStackPath<Data: Hashable, Content: View>: View {
+	@Binding var path: [Data]
+	@ViewBuilder let content: () -> Content
+
+	var body: some View {
+		if #available(iOS 16, macOS 13, *) {
+			NavigationStack(path: $path) {
+				content()
+			}
+		} else {
+			NavigationView {
+				content()
+			}
+			#if os(iOS)
+			.navigationViewStyle(StackNavigationViewStyle())
+			#endif
+		}
+	}
+}
+
+struct CompatNavigationDestinationForModifier<Data: Hashable, Destination: View>: ViewModifier {
+	@Binding var path: [Data]
+	@ViewBuilder let destination: (Data) -> Destination
+
+	func body(content: Content) -> some View {
+		if #available(iOS 16, macOS 13, *) {
+			content.navigationDestination(for: Data.self) { value in
+				destination(value)
+			}
+		} else {
+			content.background(
+				NavigationLink(
+					destination: path.first.map { destination($0) },
+					isActive: Binding(
+						get: { !path.isEmpty },
+						set: { if !$0 { path = [] } }
+					),
+					label: { EmptyView() }
+				)
+				.hidden()
+			)
+		}
+	}
+}
+
 extension View {
 	func compatNavigationDestination<Destination: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> Destination) -> some View {
 		self.modifier(CompatNavigationDestinationModifier(isPresented: isPresented, destination: destination))
@@ -127,5 +172,9 @@ extension View {
 
 	func compatNavigationDestination<Item: Hashable, Destination: View>(item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> Destination) -> some View {
 		self.modifier(CompatNavigationDestinationItemModifier(item: item, destination: destination))
+	}
+
+	func compatNavigationDestination<Data: Hashable, Destination: View>(for type: Data.Type, path: Binding<[Data]>, @ViewBuilder destination: @escaping (Data) -> Destination) -> some View {
+		self.modifier(CompatNavigationDestinationForModifier(path: path, destination: destination))
 	}
 }

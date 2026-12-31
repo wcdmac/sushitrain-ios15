@@ -36,7 +36,7 @@ struct ArchiveView: View {
 				ProgressView()
 			}
 			else if let e = self.error {
-				ContentUnavailableView(e, systemImage: "exclamationmark.triangle")
+				CompatContentUnavailableView(e, systemImage: "exclamationmark.triangle")
 			}
 			else {
 				#if os(macOS)
@@ -88,7 +88,7 @@ struct ArchiveView: View {
 					}
 				}, primaryAction: self.doubleClick
 			)
-			.navigationDestination(item: $inspectedFile) { filePath in
+			.compatNavigationDestination(item: $inspectedFile) { filePath in
 				if archive.isDirectory(filePath) {
 					ArchiveView(archive: archive, prefix: filePath)
 				}
@@ -109,7 +109,7 @@ struct ArchiveView: View {
 
 		@ViewBuilder private func downloaderSheet(zipFileName: ArchiveFileName) -> some View {
 			if let downloadable = try? archive.file(zipFileName.name).asDownloadable() {
-				NavigationStack {
+				CompatNavigationStack {
 					EntryDownloaderView(file: downloadable, action: .share)
 						#if os(iOS)
 							.navigationBarTitleDisplayMode(.inline)
@@ -193,7 +193,7 @@ private struct ZipFileView: View {
 	var body: some View {
 		ZStack {
 			if let e = error {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Could not view file", systemImage: "exclamationmark.triangle", description: Text(e.localizedDescription))
 			}
 			else if let file = file {

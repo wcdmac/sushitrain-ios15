@@ -93,7 +93,7 @@ struct GridScrollView<HeaderContent: View, Content: View>: View {
 }
 
 struct GridFilesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@ObservedObject var userSettings: AppUserSettings
 	var prefix: String

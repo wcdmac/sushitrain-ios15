@@ -8,7 +8,7 @@ import SwiftUI
 
 #if os(iOS)
 	private struct WaitView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@Binding var isPresented: Bool
 
 		@State private var position: CGPoint = .zero
@@ -92,7 +92,7 @@ import SwiftUI
 #endif
 
 private struct OverallDownloadProgressView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var lastProgress: (Date, SushitrainProgress)? = nil
 	@State private var progress: (Date, SushitrainProgress)? = nil
 	@State private var peerStatusText: String = ""
@@ -109,7 +109,6 @@ private struct OverallDownloadProgressView: View {
 									systemImage: "arrow.down"
 								)
 								.foregroundStyle(.green)
-								.symbolEffect(.pulse, value: date)
 								.badge(localFormattedPercentage(Double(progress.percentage)))
 								.frame(maxWidth: .infinity)
 								Spacer()
@@ -163,7 +162,7 @@ private struct OverallDownloadProgressView: View {
 
 		self.lastProgress = self.progress
 		if let p = self.appState.client.getTotalDownloadProgress() {
-			self.progress = (Date.now, p)
+			self.progress = (Date(), p)
 		}
 		else {
 			self.progress = nil
@@ -172,7 +171,7 @@ private struct OverallDownloadProgressView: View {
 }
 
 private struct NetworkStatusView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	// shouldDisableConnectivity reads this ObservableObject through AppState.
 	// Observe it directly so settings changes also refresh this view.
 	@ObservedObject var userSettings: AppUserSettings
@@ -238,7 +237,7 @@ private struct NetworkStatusView: View {
 }
 
 struct OverallStatusView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var connectedPeerCount = 0
 	@State private var peerCount = 0
 	@State private var isDownloading = false
@@ -291,7 +290,7 @@ struct OverallStatusView: View {
 }
 
 private struct OverallUploadStatusView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@State private var progress: SushitrainProgress? = nil
 
@@ -304,7 +303,6 @@ private struct OverallUploadStatusView: View {
 						systemImage: "arrow.up"
 					)
 					.foregroundStyle(.green)
-					.symbolEffect(.pulse, value: progress.percentage)
 					.badge(localFormattedPercentage(Double(progress.percentage)))
 					.frame(maxWidth: .infinity)
 				}.tint(.green)
@@ -328,7 +326,7 @@ private struct OverallUploadStatusView: View {
 }
 
 struct StartView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.navigateTo) private var navigateTo
 	@Binding var topLevelRoute: Route?
 
@@ -485,7 +483,7 @@ struct StartView: View {
 		#endif
 		.sheet(isPresented: Binding.isNotNil($fixingInaccessibleExternalFolder)) {
 			if let fe = self.fixingInaccessibleExternalFolder {
-				NavigationStack {
+				CompatNavigationStack {
 					ExternalFolderInaccessibleView(folder: fe)
 						.navigationTitle(fe.displayName)
 						.frame(minHeight: 300)
@@ -514,17 +512,17 @@ struct StartView: View {
 		.task(id: appState.eventCounter) {
 			await self.update()
 		}
-		.onChange(of: appState.userSettings.ignoreLongTimeNoSeeDevices.count) { _, _ in
+		.onChange(of: appState.userSettings.ignoreLongTimeNoSeeDevices.count) { _ in
 			Task {
 				await self.update()
 			}
 		}
-		.onChange(of: userSettings.longTimeNoSeeDeviceIntervals.value) {
+		.onChange(of: userSettings.longTimeNoSeeDeviceIntervals.value) { _ in
 			Task {
 				await self.update()
 			}
 		}
-		.onChange(of: showMaintenance) {
+		.onChange(of: showMaintenance) { _ in
 			Task {
 				await self.update()
 			}
@@ -616,7 +614,7 @@ struct StartView: View {
 	@ViewBuilder private func gettingStartedFolders() -> some View {
 		Section("Getting started") {
 			VStack(alignment: .leading, spacing: 10) {
-				Label("Add your first folder", systemImage: "folder.badge.plus").bold()
+				Label("Add your first folder", systemImage: "folder.badge.plus").compatBold()
 				Text(
 					"To synchronize files, add a folder. Folders that have the same folder ID on multiple devices will be synchronized with eachother."
 				)
@@ -637,7 +635,7 @@ struct StartView: View {
 					}
 				}
 			) {
-				NavigationStack {
+				CompatNavigationStack {
 					AddFolderView(adding: addingFolder, shown: $showAddFolderSheet)
 				}
 			}
@@ -648,7 +646,7 @@ struct StartView: View {
 		Section("Getting started") {
 			VStack(alignment: .leading, spacing: 10) {
 				Label("Add your first device", systemImage: "externaldrive.badge.plus")
-					.bold()
+					.compatBold()
 				Text(
 					"To synchronize files, first add a remote device. Either select a device from the list below, or add manually using the device ID."
 				)
@@ -669,7 +667,7 @@ struct StartView: View {
 					}
 				}
 			) {
-				NavigationStack {
+				CompatNavigationStack {
 					AddDeviceView(suggestedDeviceID: $addingDeviceID, shown: $addingDevice)
 				}
 			}
@@ -712,7 +710,7 @@ struct StartView: View {
 							"All devices are paused",
 							systemImage: "exclamationmark.triangle.fill"
 						)
-						.bold()
+						.compatBold()
 						.foregroundStyle(.orange)
 						Text(
 							"Synchronization is disabled for all associated devices. To restart synchronization, re-enable synchronization on the 'devices' page, or tap here to enable all devices."
@@ -880,7 +878,7 @@ private struct DiskSpaceWarningView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 5) {
 			Label("Insufficient storage space", systemImage: "externaldrive.fill.badge.exclamationmark")
-				.bold()
+				.compatBold()
 				.foregroundStyle(.red)
 			if let b = diskSpaceFree {
 				Text("There is only \(formatter.string(fromByteCount: b)) of free storage space left on this device.")

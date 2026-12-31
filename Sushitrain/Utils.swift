@@ -224,7 +224,7 @@ extension SushitrainFolder {
 		}
 
 		var isDirectory: ObjCBool = false
-		return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
+		return FileManager.default.fileExists(atPath: url.compatPath(percentEncoded: false), isDirectory: &isDirectory)
 			&& isDirectory.boolValue
 	}
 
@@ -799,12 +799,12 @@ func openURLInSystemFilesApp(url: URL) {
 
 	#if os(macOS)
 		let fm = FileManager.default
-		let path = url.path(percentEncoded: false)
+		let path = url.compatPath(percentEncoded: false)
 		var isDirectory: ObjCBool = false
 
 		// If the path points at a directory, open a Finder window inside that directory (not selecting the directory)
 		if fm.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue {
-			NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path(percentEncoded: false))
+			NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.compatPath(percentEncoded: false))
 		}
 		else {
 			// The path likely points to a file, tell Finder to open a window selecting that file
@@ -1070,11 +1070,11 @@ extension URL {
 
 extension FileManager {
 	nonisolated func sizeOfFolder(path: URL) async throws -> UInt {
-		let files = try self.subpathsOfDirectory(atPath: path.path(percentEncoded: false))
+		let files = try self.subpathsOfDirectory(atPath: path.compatPath(percentEncoded: false))
 		var totalSize: UInt = 0
 		for file in files {
 			let filePath = path.appendingPathComponent(file)
-			let fileDictionary = try self.attributesOfItem(atPath: filePath.path(percentEncoded: false))
+			let fileDictionary = try self.attributesOfItem(atPath: filePath.compatPath(percentEncoded: false))
 			if let size = fileDictionary[FileAttributeKey.size] as? UInt {
 				totalSize += size
 			}

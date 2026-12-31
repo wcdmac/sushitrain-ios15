@@ -22,7 +22,7 @@ import QuickLook
 
 		@SceneStorage("BrowserTableViewConfig") private var columnCustomization: TableColumnCustomization<SushitrainEntry>
 		@Environment(\.openURL) private var openURL
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 
 		#if os(macOS)
 			@Environment(\.openWindow) private var openWindow
@@ -124,17 +124,17 @@ import QuickLook
 			.task {
 				await self.update()
 			}
-			.onChange(of: self.sortOrder, initial: false) { _, _ in
+			.onChange(of: self.sortOrder) { _ in
 				Task {
 					await self.update()
 				}
 			}
-			.onChange(of: self.files, initial: false) { _, _ in
+			.onChange(of: self.files) { _ in
 				Task {
 					await self.update()
 				}
 			}
-			.onChange(of: self.subdirectories, initial: false) { _, _ in
+			.onChange(of: self.subdirectories) { _ in
 				Task {
 					await self.update()
 				}
@@ -144,7 +144,7 @@ import QuickLook
 				menu: self.itemsMenu,
 				primaryAction: self.doubleClick
 			)
-			.navigationDestination(isPresented: Binding.isNotNil($openedEntry)) {
+			.compatNavigationDestination(isPresented: Binding.isNotNil($openedEntry)) {
 				self.nextView()
 			}
 			.sheet(item: $showDownloaderFor) { downloadEntry in
@@ -234,7 +234,7 @@ import QuickLook
 		}
 
 		@ViewBuilder private func downloaderSheet(entry: SushitrainEntry) -> some View {
-			NavigationStack {
+			CompatNavigationStack {
 				EntryDownloaderView(file: entry, action: .share)
 					#if os(iOS)
 						.navigationBarTitleDisplayMode(.inline)
@@ -352,7 +352,7 @@ import QuickLook
 	}
 
 	struct MultiItemSelectToggleView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		let files: [SushitrainEntry]
 
 		private var isAvailable: Bool {
@@ -456,7 +456,7 @@ import QuickLook
 		let entry: SushitrainEntry
 		let viewStyle: BrowserViewStyle
 
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 
 		private var showThumbnail: Bool {
 			return self.viewStyle == .thumbnailList

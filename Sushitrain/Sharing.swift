@@ -7,6 +7,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 @preconcurrency import SushitrainCore
 
+@available(iOS 16, macOS 13, *)
 extension SushitrainEntry: @retroactive Transferable {
 	static public var transferRepresentation: some TransferRepresentation {
 		FileRepresentation(exportedContentType: .data, exporting: Self.sentTransferredFile).exportingCondition {
@@ -26,10 +27,9 @@ extension SushitrainEntry: @retroactive Transferable {
 
 	private func downloadFileToSent() async throws -> SentTransferredFile {
 		let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-		let tempDirPath = tempDir.appending(
-			component: "Downloads-\(ProcessInfo().globallyUniqueString)")
+		let tempDirPath = tempDir.compatAppending(component: "Downloads-\(ProcessInfo().globallyUniqueString)")
 		try FileManager.default.createDirectory(at: tempDirPath, withIntermediateDirectories: true)
-		let filePath = tempDirPath.appending(component: self.fileName())
+		let filePath = tempDirPath.compatAppending(component: self.fileName())
 
 		struct DownloadError: Error {
 			let message: String
@@ -54,7 +54,7 @@ extension SushitrainEntry: @retroactive Transferable {
 			func onFinished(_ path: String?) {
 				if let p = path {
 					Log.info("DownloadFileToSent: completed path=\(p)")
-					self.continuation.resume(returning: URL(filePath: p, directoryHint: .notDirectory))
+					self.continuation.resume(returning: URL(fileURLWithPath: p))
 				}
 				else {
 					Log.warn("DownloadFileToSent: no path")
@@ -68,13 +68,14 @@ extension SushitrainEntry: @retroactive Transferable {
 
 		let url = try await withCheckedThrowingContinuation { cont in
 			let dlg = DownloadDelegate(cont)
-			self.download(filePath.path(percentEncoded: false), delegate: dlg)
+			self.download(filePath.compatPath(percentEncoded: false), delegate: dlg)
 		}
 		Log.info("Returning sent transferred file at: \(url)")
 		return SentTransferredFile(url, allowAccessingOriginalFile: false)
 	}
 }
 
+@available(iOS 16, macOS 13, *)
 struct FileShareLink: View {
 	let file: SushitrainEntry
 	@State private var image: AsyncImagePhase = .empty

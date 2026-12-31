@@ -118,11 +118,11 @@ struct DeviceIDView: View {
 					Text(formattedID(groups, perLine: 2))
 					Text(formattedID(groups, perLine: 1))
 				}
-				.monospaced()
+				.compatMonospaced()
 				.fixedSize(horizontal: false, vertical: true)
 				.accessibilityLabel(Text(deviceID))
 			case .shortID:
-				Text(device.shortDeviceID()).monospaced()
+				Text(device.shortDeviceID()).compatMonospaced()
 			case .name:
 				Text(device.displayName)
 			}
@@ -166,7 +166,7 @@ struct DeviceIDView: View {
 		.sheet(
 			isPresented: $qrCodeShown,
 			content: {
-				NavigationStack {
+				CompatNavigationStack {
 					QRView(text: self.device.deviceID())
 						.toolbar {
 							SheetButton(role: .done) {
@@ -177,7 +177,7 @@ struct DeviceIDView: View {
 			}
 		)
 		.sheet(isPresented: $localAddressesShown) {
-			NavigationStack {
+			CompatNavigationStack {
 				ResolvedAddressesView()
 					.navigationTitle("Addresses")
 					.toolbar {
@@ -191,7 +191,7 @@ struct DeviceIDView: View {
 }
 
 private struct ResolvedAddressesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	var body: some View {
 		List {
@@ -258,8 +258,8 @@ private struct QRView: View {
 				}
 
 				Text(self.text)
-					.monospaced()
-					.bold()
+					.compatMonospaced()
+					.compatBold()
 					.textSelection(.enabled)
 					.fixedSize(horizontal: false, vertical: true)
 					.multilineTextAlignment(.center)

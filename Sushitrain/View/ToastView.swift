@@ -40,7 +40,14 @@ struct ShowToastAction {
 }
 
 extension EnvironmentValues {
-	@Entry var showToast = ShowToastAction(action: { _ in })
+	var showToast: ShowToastAction {
+		get { self[ShowToastKey.self] }
+		set { self[ShowToastKey.self] = newValue }
+	}
+
+	private struct ShowToastKey: EnvironmentKey {
+		static let defaultValue = ShowToastAction(action: { _ in })
+	}
 }
 
 private struct ToastModifier: ViewModifier {

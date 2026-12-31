@@ -8,7 +8,7 @@ import SwiftUI
 import SushitrainCore
 
 struct TotalStatisticsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	let appPersistentStatistics: AppPersistentStatistics
 	@State private var stats: SushitrainFolderStats? = nil
@@ -66,7 +66,7 @@ struct TotalStatisticsView: View {
 								date: .abbreviated, time: .omitted))
 						let durationDays = Int(
 							Double(
-								Date.now.timeIntervalSince(Date(timeIntervalSinceReferenceDate: appState.userSettings.firstRunAt))) / 86400.0)
+								Date().timeIntervalSince(Date(timeIntervalSinceReferenceDate: appState.userSettings.firstRunAt))) / 86400.0)
 						Text("Used for").badge("\(durationDays) days")
 					}
 				}

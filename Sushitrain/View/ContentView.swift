@@ -11,9 +11,9 @@ import UniformTypeIdentifiers
 #endif
 
 struct MainView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State var topLevelRoute: Route? = .start
-	var initialColumnVisibility: NavigationSplitViewVisibility = .doubleColumn
+	var initialColumnVisibility: CompatNavigationSplitViewVisibility = .doubleColumn
 	@Environment(\.openURL) private var openURL
 
 	var body: some View {
@@ -25,7 +25,7 @@ struct MainView: View {
 			OnboardingView(allowSkip: false)
 
 		case .error(let e):
-			ContentUnavailableView {
+			CompatContentUnavailableView {
 				Label("Cannot start the app", systemImage: "exclamationmark.triangle.fill")
 			} description: {
 				Text(e)
@@ -53,17 +53,24 @@ struct NavigateToAction {
 }
 
 extension EnvironmentValues {
-	@Entry var navigateTo = NavigateToAction(action: { _ in })
+	var navigateTo: NavigateToAction {
+		get { self[NavigateToKey.self] }
+		set { self[NavigateToKey.self] = newValue }
+	}
+
+	private struct NavigateToKey: EnvironmentKey {
+		static let defaultValue = NavigateToAction(action: { _ in })
+	}
 }
 
 private struct ContentView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.scenePhase) var scenePhase
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
 	@State private var showCustomConfigWarning = false
 	@State var topLevelRoute: Route? = .start
-	@State private var columnVisibility = NavigationSplitViewVisibility.doubleColumn
+	@State private var columnVisibility = CompatNavigationSplitViewVisibility.doubleColumn
 	@State private var showSearchSheet = false
 	@State private var searchSheetSearchTerm: String = ""
 	@State private var error: String? = nil
@@ -71,19 +78,19 @@ private struct ContentView: View {
 	@State private var addingFolder: AddFolder? = nil
 
 	// Tracks the route within the folder tab; used to force navigating back
-	@Observable class FoldersRouteManager {
-		var route: [Route] = []
+	class FoldersRouteManager: ObservableObject {
+		@Published var route: [Route] = []
 	}
 	@State private var foldersTabRouteManager = FoldersRouteManager()
 
-	init(topLevelRoute: Route?, initialColumnVisibility: NavigationSplitViewVisibility) {
+	init(topLevelRoute: Route?, initialColumnVisibility: CompatNavigationSplitViewVisibility) {
 		self._topLevelRoute = State(initialValue: topLevelRoute)
 		self._columnVisibility = State(initialValue: initialColumnVisibility)
 	}
 
 	#if os(iOS)
 		@ViewBuilder private func foldersTab() -> some View {
-			NavigationStack(path: $foldersTabRouteManager.route) {
+			CompatNavigationStackPath(path: $foldersTabRouteManager.route) {
 				FoldersView()
 					.toolbar {
 						ToolbarItem(placement: .navigation) {
@@ -106,7 +113,7 @@ private struct ContentView: View {
 		@ViewBuilder private func legacyTabbedBody() -> some View {
 			TabView(selection: $topLevelRoute) {
 				// Me
-				NavigationStack {
+				CompatNavigationStack {
 					StartOrSearchView(topLevelRoute: $topLevelRoute)
 				}
 				.showsToast()
@@ -120,7 +127,7 @@ private struct ContentView: View {
 				}.tag(Route.folders)
 
 				// Peers
-				NavigationStack {
+				CompatNavigationStack {
 					DevicesView()
 				}
 				.showsToast()
@@ -137,7 +144,7 @@ private struct ContentView: View {
 			TabView(selection: $topLevelRoute) {
 				Tab("Start", systemImage: self.appState.syncState.systemImage, value: Route.start) {
 					// Me
-					NavigationStack {
+					CompatNavigationStack {
 						#if os(iOS)
 							StartView(
 								topLevelRoute: $topLevelRoute, userSettings: appState.userSettings,
@@ -155,7 +162,7 @@ private struct ContentView: View {
 
 				// Peers
 				Tab("Devices", systemImage: "externaldrive.fill", value: Route.devices) {
-					NavigationStack {
+					CompatNavigationStack {
 						DevicesView()
 					}.showsToast()
 				}
@@ -178,7 +185,7 @@ private struct ContentView: View {
 	#endif
 
 	@ViewBuilder private func splitBody() -> some View {
-		NavigationSplitView(
+		CompatNavigationSplitView(
 			columnVisibility: $columnVisibility,
 			sidebar: {
 				FoldersList(
@@ -228,43 +235,43 @@ private struct ContentView: View {
 			detail: {
 				switch self.topLevelRoute {
 				case .start:
-					NavigationStack {
+					CompatNavigationStack {
 						StartOrSearchView(topLevelRoute: $topLevelRoute)
 					}.showsToast()
 
 				case .search:
-					NavigationStack {
+					CompatNavigationStack {
 						self.searchView(inSheet: false)
 					}.showsToast()
 
 				case .devices:
-					NavigationStack {
+					CompatNavigationStack {
 						DevicesView()
 					}.showsToast()
 
 				case .folders:
-					NavigationStack(path: $foldersTabRouteManager.route) {
+					CompatNavigationStackPath(path: $foldersTabRouteManager.route) {
 						FoldersView()
 					}.showsToast()
 
 				case .folder(let folderID, let prefix):
-					NavigationStack(path: $foldersTabRouteManager.route) {
+					CompatNavigationStackPath(path: $foldersTabRouteManager.route) {
 						RouteView(route: self.topLevelRoute!)
-							.navigationDestination(for: Route.self) { r in
+							.compatNavigationDestination(for: Route.self, path: $foldersTabRouteManager.route) { r in
 								RouteView(route: r)
 							}
 					}.id(folderID + ":" + (prefix ?? "")).showsToast()
 
 				case .file(let folderID, let path):
-					NavigationStack(path: $foldersTabRouteManager.route) {
+					CompatNavigationStackPath(path: $foldersTabRouteManager.route) {
 						RouteView(route: self.topLevelRoute!)
-							.navigationDestination(for: Route.self) { r in
+							.compatNavigationDestination(for: Route.self, path: $foldersTabRouteManager.route) { r in
 								RouteView(route: r)
 							}
 					}.id(folderID + ":" + path).showsToast()
 
 				case nil:
-					ContentUnavailableView("Select a folder", systemImage: "folder")
+					CompatContentUnavailableView("Select a folder", systemImage: "folder")
 						.onTapGesture {
 							columnVisibility = .doubleColumn
 						}
@@ -272,7 +279,6 @@ private struct ContentView: View {
 				}
 			}
 		)
-		.navigationSplitViewStyle(.balanced)
 	}
 
 	var body: some View {
@@ -289,14 +295,14 @@ private struct ContentView: View {
 			#endif
 		}
 		#if os(iOS)
-			.onChange(of: QuickActionService.shared.action, initial: true) { _, newAction in
+			.onChange(of: QuickActionService.shared.action) { newAction in
 				if let newAction = newAction {
 					self.navigate(to: newAction)
 					QuickActionService.shared.action = nil
 				}
 			}
 		#endif
-		.onChange(of: scenePhase) { oldPhase, newPhase in
+		.onChange(of: scenePhase) { newPhase in
 			self.appState.onScenePhaseChange(from: oldPhase, to: newPhase)
 
 			#if os(iOS)
@@ -323,7 +329,7 @@ private struct ContentView: View {
 		}
 
 		.sheet(item: $addingFolder) { addingFolder in
-			NavigationStack {
+			CompatNavigationStack {
 				AddFolderView(
 					adding: addingFolder,
 					shown: Binding(
@@ -432,7 +438,7 @@ private struct ContentView: View {
 	}
 
 	@ViewBuilder private func searchView(inSheet: Bool) -> some View {
-		NavigationStack {
+		CompatNavigationStack {
 			SearchView(
 				prefix: "",
 				initialSearchText: self.searchSheetSearchTerm
@@ -495,7 +501,7 @@ private struct ContentView: View {
 }
 
 struct RouteView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let route: Route
 
 	var body: some View {
@@ -507,17 +513,17 @@ struct RouteView: View {
 						EntryInfoView(entry: entry, showPath: false, siblings: nil)
 					}
 					else {
-						ContentUnavailableView("File not found", systemImage: "document")
+						CompatContentUnavailableView("File not found", systemImage: "document")
 					}
 				}
 				else {
-					ContentUnavailableView(
+					CompatContentUnavailableView(
 						"Folder was deleted", systemImage: "trash",
 						description: Text("This folder was deleted."))
 				}
 			}
 			else {
-				ContentUnavailableView("Folder not found", systemImage: "folder")
+				CompatContentUnavailableView("Folder not found", systemImage: "folder")
 			}
 
 		case .folder(let folderID, let prefix):
@@ -526,13 +532,13 @@ struct RouteView: View {
 					BrowserView(folder: folder, prefix: prefix ?? "", userSettings: appState.userSettings)
 				}
 				else {
-					ContentUnavailableView(
+					CompatContentUnavailableView(
 						"Folder was deleted", systemImage: "trash",
 						description: Text("This folder was deleted."))
 				}
 			}
 			else {
-				ContentUnavailableView("Select a folder", systemImage: "folder")
+				CompatContentUnavailableView("Select a folder", systemImage: "folder")
 			}
 
 		case .folders, .start, .devices, .search:
@@ -552,28 +558,28 @@ private struct LoadingMainView: View {
 			TabView(selection: $topLevelRoute) {
 				Tab("Start", systemImage: self.appState.syncState.systemImage, value: Route.start) {
 					// Me
-					NavigationStack {
+					CompatNavigationStack {
 						LoadingView(appState: appState)
 					}
 				}.disabled(true)
 
 				// Folders
 				Tab("Folders", systemImage: "folder.fill", value: Route.folders) {
-					NavigationStack {
+					CompatNavigationStack {
 						LoadingView(appState: appState)
 					}
 				}.disabled(true)
 
 				// Peers
 				Tab("Devices", systemImage: "externaldrive.fill", value: Route.devices) {
-					NavigationStack {
+					CompatNavigationStack {
 						LoadingView(appState: appState)
 					}
 				}.disabled(true)
 
 				// Search (iOS 26)
 				Tab(value: Route.search(for: ""), role: .search) {
-					NavigationStack {
+					CompatNavigationStack {
 						LoadingView(appState: appState)
 					}
 				}.disabled(true)
@@ -584,21 +590,21 @@ private struct LoadingMainView: View {
 		@ViewBuilder private func legacyTabbedBody() -> some View {
 			TabView(selection: $topLevelRoute) {
 				// Me
-				NavigationStack {
+				CompatNavigationStack {
 					LoadingView(appState: appState)
 				}.tabItem {
 					Label("Start", systemImage: self.appState.syncState.systemImage)
 				}.tag(Route.start)
 
 				// Folders
-				NavigationStack {
+				CompatNavigationStack {
 					LoadingView(appState: appState)
 				}.tabItem {
 					Label("Folders", systemImage: "folder.fill")
 				}.tag(Route.folders)
 
 				// Peers
-				NavigationStack {
+				CompatNavigationStack {
 					LoadingView(appState: appState)
 				}.tabItem {
 					Label("Devices", systemImage: "externaldrive.fill")
@@ -616,19 +622,18 @@ private struct LoadingMainView: View {
 				self.legacyTabbedBody()
 			}
 		#else
-			NavigationSplitView(
+			CompatNavigationSplitView(
 				sidebar: {
 					EmptyView()
 				},
 				detail: {
-					NavigationStack {
+					CompatNavigationStack {
 						LoadingView(appState: appState)
 							.navigationTitle("Start")
 							.searchable(text: .constant(""))
 					}
 				}
 			)
-			.navigationSplitViewStyle(.balanced)
 		#endif
 	}
 }
@@ -663,14 +668,14 @@ private struct LoadingView: View {
 }
 
 private struct StartOrSearchView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Binding var topLevelRoute: Route?
 	@State private var searchText: String = ""
 	@FocusState private var isSearchFieldFocused
 
 	// This is needed because isSearching is not available from the parent view
 	struct InnerView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@Binding var topLevelRoute: Route?
 		@Binding var searchText: String
 		@Environment(\.isSearching) private var isSearching

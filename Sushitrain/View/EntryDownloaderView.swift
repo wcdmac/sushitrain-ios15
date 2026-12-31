@@ -90,7 +90,7 @@ struct EntryDownloaderView: View {
 	let file: SushitrainDownloadableProtocol
 	let action: AfterDownloadAction
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	@StateObject private var downloadOperation: DownloadOperation = DownloadOperation()
 	@State private var quicklookHidden = false
@@ -112,7 +112,7 @@ struct EntryDownloaderView: View {
 			}
 			else {
 				CenteredView {
-					ContentUnavailableView {
+					CompatContentUnavailableView {
 						ProgressView(value: downloadOperation.progressFraction, total: 1.0)
 					} description: {
 						Text("Downloading file...")
@@ -144,14 +144,14 @@ struct EntryDownloaderView: View {
 			do {
 				self.streamingAssertion = self.appState.streamingManager.startStreaming()
 				let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-				tempDirPath = tempDir.appending(
+				tempDirPath = tempDir.compatAppending(
 					component: "Downloads-\(ProcessInfo().globallyUniqueString)")
 				try FileManager.default.createDirectory(
 					at: tempDirPath!, withIntermediateDirectories: true)
-				let filePath = tempDirPath!.appending(component: file.fileName())
+				let filePath = tempDirPath!.compatAppending(component: file.fileName())
 				self.filePath = filePath
 				self.file.download(
-					filePath.path(percentEncoded: false), delegate: self.downloadOperation)
+					filePath.compatPath(percentEncoded: false), delegate: self.downloadOperation)
 			}
 			catch {
 				downloadOperation.error = error.localizedDescription
@@ -166,7 +166,7 @@ struct EntryDownloaderView: View {
 			self.cancelAndDeleteFiles()
 			self.streamingAssertion = nil
 		}
-		.onChange(of: downloadOperation.downloadedFileURL != nil || downloadOperation.error != nil) { _, finished in
+		.onChange(of: downloadOperation.downloadedFileURL != nil || downloadOperation.error != nil) { finished in
 			if finished {
 				self.streamingAssertion = nil
 			}
@@ -175,7 +175,7 @@ struct EntryDownloaderView: View {
 
 	@ViewBuilder private func errorView(error: String) -> some View {
 		CenteredView {
-			ContentUnavailableView(
+			CompatContentUnavailableView(
 				"Could not download file", systemImage: "exclamationmark.triangle",
 				description: Text(error))
 		}
@@ -185,7 +185,7 @@ struct EntryDownloaderView: View {
 		switch self.action {
 		case .quickLook(dismissAfterClose: _):
 			CenteredView {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Downloaded", systemImage: "checkmark.circle",
 					description: Text("Tap here to view the downloaded file")
 				).onTapGesture {
@@ -195,7 +195,9 @@ struct EntryDownloaderView: View {
 
 		case .share:
 			Form {
-				ShareLink(item: url)
+				if #available(iOS 16, macOS 13, *) {
+					ShareLink(item: url)
+				}
 					#if os(macOS)
 						.buttonStyle(.link)
 					#endif
@@ -203,7 +205,7 @@ struct EntryDownloaderView: View {
 				Button("Save a copy...", systemImage: "square.and.arrow.down") {
 					showFileExporter = true
 				}
-				.fileMover(isPresented: $showFileExporter, file: url) { result in
+				.ifAvailableFileMover(isPresented: $showFileExporter, file: url) { result in
 					switch result {
 					case .success(_):
 						self.showToast(Toast(title: "Saved a copy of '\(file.fileName())'", image: "square.and.arrow.down"))

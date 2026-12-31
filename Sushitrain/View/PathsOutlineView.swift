@@ -22,7 +22,7 @@ struct PathsOutlineGroup<Content: View>: View {
 			unroll: true,
 			content: self.content
 		)
-		.onChange(of: paths, initial: true) { _, nv in
+		.onChange(of: paths) { nv in
 			self.tree = TreeNode.build(from: nv)
 		}
 	}
@@ -138,14 +138,12 @@ private struct TreeNodeView<Content: View>: View {
 					}
 				) {
 					self.content(tree.value, tree.intermediate)
-						.selectionDisabled(self.disableIntermediateSelection && tree.intermediate)
 						.disabled(self.disableIntermediateSelection && tree.intermediate)
 				}
 			}
 		}
 		else {
 			self.content(tree.value, tree.intermediate)
-				.selectionDisabled(self.disableIntermediateSelection && tree.intermediate)
 				.disabled(self.disableIntermediateSelection && tree.intermediate)
 		}
 	}

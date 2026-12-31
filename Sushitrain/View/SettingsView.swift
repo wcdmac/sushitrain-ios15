@@ -14,7 +14,7 @@ import SushitrainCore
 			case success
 		}
 
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@State private var showAlert: ShowAlert? = nil
 
 		var body: some View {
@@ -51,7 +51,7 @@ import SushitrainCore
 
 #if os(macOS)
 	struct ConfigurationSettingsView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@State private var showHomeDirectorySelector = false
 		@State private var currentPath: URL? = nil
 		@State private var showRestartAlert: Bool = false
@@ -61,7 +61,7 @@ import SushitrainCore
 				Section {
 					HStack {
 						if let p = currentPath {
-							Text(p.path(percentEncoded: false))
+							Text(p.compatPath(percentEncoded: false))
 								.frame(maxWidth: .infinity, alignment: .leading)
 								.multilineTextAlignment(.leading)
 							Button(
@@ -163,7 +163,7 @@ import SushitrainCore
 #endif
 
 struct AdvancedSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@ObservedObject var userSettings: AppUserSettings
 	@State private var diskCacheSizeBytes: UInt? = nil
 	@State private var showListeningAddresses = false
@@ -202,7 +202,7 @@ struct AdvancedSettingsView: View {
 					.buttonStyle(.link)
 				#endif
 				.sheet(isPresented: $showListeningAddresses) {
-					NavigationStack {
+					CompatNavigationStack {
 						AsyncAddressesView(addressType: .listening)
 							.navigationTitle("Listening addresses")
 							.toolbar {
@@ -282,7 +282,7 @@ struct AdvancedSettingsView: View {
 					showDiscoveryAddresses = true
 				}
 				.sheet(isPresented: $showDiscoveryAddresses) {
-					NavigationStack {
+					CompatNavigationStack {
 						AsyncAddressesView(addressType: .discovery)
 							.navigationTitle("Global announce servers")
 							.toolbar {
@@ -337,7 +337,7 @@ struct AdvancedSettingsView: View {
 					showSTUNAddresses = true
 				}
 				.sheet(isPresented: $showSTUNAddresses) {
-					NavigationStack {
+					CompatNavigationStack {
 						AsyncAddressesView(addressType: .stun)
 							.navigationTitle("STUN servers")
 							.toolbar {
@@ -427,7 +427,7 @@ struct AdvancedSettingsView: View {
 					}
 				}.buttonStyle(.link)
 					.sheet(isPresented: $showTroubleshooting) {
-						NavigationStack {
+						CompatNavigationStack {
 							TroubleshootingView(userSettings: userSettings)
 								.toolbar {
 									SheetButton(role: .done) {
@@ -463,7 +463,7 @@ struct AdvancedSettingsView: View {
 			appState.applySettings()
 		}
 		// This needs to be here to make sure the view refreshes after changing something
-		.onChange(of: self.updateCounter) { _, _ in
+		.onChange(of: self.updateCounter) { _ in
 			Log.info("Update counter changed")
 		}
 		.navigationTitle("Advanced settings")
@@ -531,7 +531,7 @@ struct AdvancedSettingsView: View {
 	}
 
 	struct BackgroundSettingsView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@ObservedObject var backgroundManager: BackgroundManager
 		@ObservedObject var userSettings: AppUserSettings
 
@@ -644,7 +644,7 @@ struct AdvancedSettingsView: View {
 							!backgroundManager.canScheduleBackgroundTasks
 								|| (authorizationStatus != .authorized && authorizationStatus != .provisional)
 						)
-						.onChange(of: userSettings.watchdogNotificationEnabled) {
+						.onChange(of: userSettings.watchdogNotificationEnabled) { _ in
 							self.updateNotificationStatus()
 						}
 
@@ -696,7 +696,7 @@ struct AdvancedSettingsView: View {
 				Section {
 					Text("Uptime").badge(
 						durationFormatter.string(
-							from: Date.now.timeIntervalSince(appState.launchedAt)))
+							from: Date().timeIntervalSince(appState.launchedAt)))
 				}
 			}
 			.task {
@@ -750,7 +750,7 @@ struct AdvancedSettingsView: View {
 #endif
 
 private struct BandwidthSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@ObservedObject var userSettings: AppUserSettings
 
 	@State private var downLimitMbitsPerSec: Int = 0
@@ -903,8 +903,7 @@ private struct BandwidthSettingsView: View {
 			}
 
 			Section {
-				Toggle("Low priority traffic", isOn: $isNetworkTrafficLowPriority).onChange(of: self.isNetworkTrafficLowPriority) {
-					_, _ in
+				Toggle("Low priority traffic", isOn: $isNetworkTrafficLowPriority).onChange(of: self.isNetworkTrafficLowPriority) { _ in
 					self.save()
 				}
 			} footer: {
@@ -925,7 +924,7 @@ private struct BandwidthSettingsView: View {
 
 #if os(macOS)
 	struct TabbedSettingsView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@Binding var hideInDock: Bool
 		@State private var selection: String = "general"
 
@@ -976,7 +975,7 @@ private struct BandwidthSettingsView: View {
 	}
 
 	struct GeneralSettingsView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@ObservedObject var userSettings: AppUserSettings
 		@Binding var hideInDock: Bool
 
@@ -1025,7 +1024,7 @@ private struct BandwidthSettingsView: View {
 
 #if os(iOS)
 	struct SettingsView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@ObservedObject var userSettings: AppUserSettings
 
 		var limitsEnabled: Bool {
@@ -1160,7 +1159,7 @@ struct ViewSettingsView: View {
 }
 
 private struct AsyncAddressesView: View {
-	@Environment(AppState.self) var appState
+	@EnvironmentObject var appState: AppState
 
 	let addressType: AddressType
 
@@ -1255,7 +1254,7 @@ private struct AsyncAddressesView: View {
 			Toggle(isOn: $autoStart) {
 				Label("Launch at login", systemImage: "autostartstop")
 			}
-			.onChange(of: autoStart) { _, nv in
+			.onChange(of: autoStart) { nv in
 				if nv {
 					try? SMAppService.mainApp.register()
 				}

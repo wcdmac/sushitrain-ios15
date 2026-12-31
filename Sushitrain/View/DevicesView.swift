@@ -7,7 +7,7 @@ import SwiftUI
 import SushitrainCore
 
 struct DevicesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	var body: some View {
 		#if os(macOS)
@@ -25,7 +25,7 @@ private struct DeviceMetricView: View {
 		let eventCounter: Int
 	}
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	let device: SushitrainPeer
 	let metric: DeviceMetric
@@ -48,7 +48,7 @@ private struct DeviceMetricView: View {
 				EmptyView()
 
 			case .shortID:
-				Text(self.device.shortDeviceID()).monospaced()
+				Text(self.device.shortDeviceID()).compatMonospaced()
 
 			case .lastSeenAgo:
 				if let secondsAgo = self.measurement, !secondsAgo.isNaN {
@@ -137,7 +137,7 @@ private struct DeviceMetricView: View {
 
 			case .lastSeenAgo:
 				if let ls = device.lastSeen()?.date() {
-					return (Date.now.timeIntervalSince(ls), nil)
+					return (Date().timeIntervalSince(ls), nil)
 				}
 				else {
 					return (nil, nil)
@@ -267,7 +267,7 @@ struct LatencyView: View {
 	}
 
 	private struct DevicesListView: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@State private var showingAddDevicePopup = false
 		@State private var addingDeviceID: String = ""
 		@State private var discoveredNewDevices: [String] = []
@@ -286,7 +286,7 @@ struct LatencyView: View {
 								ProgressView()
 							}
 							else {
-								ContentUnavailableView(
+								CompatContentUnavailableView(
 									"No devices added yet", systemImage: "externaldrive.badge.questionmark",
 									description: Text(
 										"To synchronize files, first add a remote device. Either select a device from the list below, or add manually using the device ID."
@@ -424,7 +424,7 @@ struct LatencyView: View {
 			case discoveredDevice(String)
 		}
 
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 
 		@State private var loading = true
 		@State private var peers: [SushitrainPeer] = []
@@ -479,7 +479,7 @@ struct LatencyView: View {
 									HStack {
 										Image(systemName: "plus").foregroundStyle(Color.accentColor)
 
-										Text(SushitrainShortDeviceID(devID)).monospaced().foregroundStyle(Color.primary)
+										Text(SushitrainShortDeviceID(devID)).compatMonospaced().foregroundStyle(Color.primary)
 										Spacer()
 									}.frame(maxWidth: .infinity)
 								}
@@ -506,24 +506,24 @@ struct LatencyView: View {
 								// Short device ID
 								TableColumn("Short device ID") { (row: DevicesGridRow) in
 									switch row {
-									case .connectedDevice(let peer): Text(peer.shortDeviceID()).monospaced()
-									case .discoveredDevice(let s): Text(SushitrainShortDeviceID(s)).monospaced()
+									case .connectedDevice(let peer): Text(peer.shortDeviceID()).compatMonospaced()
+									case .discoveredDevice(let s): Text(SushitrainShortDeviceID(s)).compatMonospaced()
 									}
 								}.width(min: 80, ideal: 100).defaultVisibility(.automatic).customizationID("shortID")
 
 								// Long device ID
 								TableColumn("Device ID") { (row: DevicesGridRow) in
 									switch row {
-									case .connectedDevice(let peer): Text(peer.deviceID()).monospaced()
-									case .discoveredDevice(let s): Text(s).monospaced()
+									case .connectedDevice(let peer): Text(peer.deviceID()).compatMonospaced()
+									case .discoveredDevice(let s): Text(s).compatMonospaced()
 									}
 								}.width(min: 100, ideal: 520).defaultVisibility(.hidden).customizationID("longID")
 
 								// Last seen device address
 								TableColumn("Last address") { (row: DevicesGridRow) in
 									switch row {
-									case .connectedDevice(let peer): Text(self.appState.client.getLastPeerAddress(peer.deviceID())).monospaced()
-									case .discoveredDevice(let s): Text(self.appState.client.getLastPeerAddress(s)).monospaced()
+									case .connectedDevice(let peer): Text(self.appState.client.getLastPeerAddress(peer.deviceID())).compatMonospaced()
+									case .discoveredDevice(let s): Text(self.appState.client.getLastPeerAddress(s)).compatMonospaced()
 									}
 								}.width(min: 100, ideal: 200).defaultVisibility(.hidden).customizationID("lastAddress")
 
@@ -670,12 +670,12 @@ struct LatencyView: View {
 				await self.update()
 			}
 			#if os(iOS)
-				.navigationDestination(isPresented: Binding.isNotNil($openedDevice)) {
+				.compatNavigationDestination(isPresented: Binding.isNotNil($openedDevice)) {
 					self.nextView()
 				}
 			#else
 				.sheet(isPresented: Binding.isNotNil($openedDevice)) {
-					NavigationStack {
+					CompatNavigationStack {
 						self.nextView()
 						.presentationSizing(.fitted.sticky(horizontal: false, vertical: true))
 						.toolbar {
@@ -722,7 +722,7 @@ struct LatencyView: View {
 				await self.update()
 			}
 			// Update device list when add device popup is hidden again
-			.onChange(of: showingAddDevicePopup) { _, nv in
+			.onChange(of: showingAddDevicePopup) { nv in
 				if !nv {
 					Task {
 						await self.update()
@@ -841,13 +841,13 @@ struct LatencyView: View {
 			.task {
 				await self.update()
 			}
-			.onChange(of: viewStyle, initial: false) { _, _ in
+			.onChange(of: viewStyle) { _ in
 				Task {
 					await self.update()
 				}
 			}
 			.sheet(isPresented: $showEditEncryptionPassword) {
-				NavigationStack {
+				CompatNavigationStack {
 					ShareFolderWithDeviceDetailsView(
 						folder: self.folder,
 						deviceID: device.deviceID()

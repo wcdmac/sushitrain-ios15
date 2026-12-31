@@ -8,7 +8,7 @@ import SwiftUI
 import SushitrainCore
 
 struct ShareFolderWithDeviceDetailsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 
 	let folder: SushitrainFolder
@@ -24,7 +24,7 @@ struct ShareFolderWithDeviceDetailsView: View {
 	}
 
 	var body: some View {
-		NavigationStack {
+		CompatNavigationStack {
 			Form {
 				if let device = device {
 					Section("Share with device") {
@@ -37,7 +37,7 @@ struct ShareFolderWithDeviceDetailsView: View {
 							#if os(iOS)
 								.textInputAutocapitalization(.never)
 							#endif
-							.monospaced()
+							.compatMonospaced()
 							.focused($passwordFieldFocus)
 					} header: {
 						Text("Encryption password")
@@ -195,7 +195,7 @@ struct FolderStatusDescription {
 }
 
 struct FolderStatusView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 
 	@State private var statistics: SushitrainFolderStats? = nil
@@ -271,7 +271,7 @@ struct FolderStatusView: View {
 }
 
 struct FolderSyncTypePicker: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var changeProhibited = true
 	@State private var isSelective: Bool? = nil
 	@State private var error: ErrorMessage? = nil
@@ -299,7 +299,6 @@ struct FolderSyncTypePicker: View {
 
 			Text("Selected files").tag(true as Bool?)
 				.disabled(folder.isSendOnlyFolder || folder.isReceiveEncryptedFolder)
-				.selectionDisabled(folder.isSendOnlyFolder || folder.isReceiveEncryptedFolder)
 
 			if isSelective == nil {
 				Text("(Unknown)").tag(nil as Bool?).disabled(true).selectionDisabled()
@@ -363,7 +362,7 @@ struct FolderSyncTypePicker: View {
 }
 
 struct FolderDirectionPicker: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 	@State private var changeProhibited: Bool = true
 	@State private var folderType: String? = nil
@@ -388,19 +387,16 @@ struct FolderDirectionPicker: View {
 						"Changes made on this device will be sent to other devices. Changes from other devices will not be accepted."
 					)
 					.disabled(folder.isSelective() != false)
-					.selectionDisabled(folder.isSelective() != false)
 
 				if folderType == nil {
 					Text("(Unknown)").tag(nil as String?)
 						.disabled(true)
-						.selectionDisabled()
 				}
 
 				if folderType == SushitrainFolderTypeReceiveEncrypted {
 					Text("Receive encrypted")
 						.tag(SushitrainFolderTypeReceiveEncrypted as String?)
 						.disabled(true)
-						.selectionDisabled()
 				}
 			}
 			.pickerStyle(.menu)
@@ -408,7 +404,7 @@ struct FolderDirectionPicker: View {
 			.onAppear {
 				self.update()
 			}
-			.onChange(of: folderType) { ov, nv in
+			.onChange(of: folderType) { nv in
 				if let nv = nv, ov != nil && nv != ov {
 					Log.info("changing folder type to \(nv) for folder \(self.folder.folderID)")
 					try? self.folder.setFolderType(nv)
@@ -454,7 +450,7 @@ private struct PhotoFolderSectionView: View {
 }
 
 private struct ExternalFolderSectionView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 	@State private var showPathSelector: Bool = false
 	@State private var errorText: String? = nil
@@ -494,7 +490,7 @@ private struct ExternalFolderSectionView: View {
 						do {
 							try? self.folder.setPaused(true)
 							try BookmarkManager.shared.saveBookmark(folderID: self.folder.folderID, url: url)
-							try folder.setPath(url.path(percentEncoded: false))
+							try folder.setPath(url.compatPath(percentEncoded: false))
 							try? self.folder.setPaused(false)
 						}
 						catch {
@@ -550,7 +546,7 @@ private struct ExternalFolderSectionView: View {
 }
 
 struct ExternalFolderInaccessibleView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 
 	var folder: SushitrainFolder
 	@State private var showPathSelector: Bool = false
@@ -560,14 +556,14 @@ struct ExternalFolderInaccessibleView: View {
 		let isAccessible = BookmarkManager.shared.hasBookmarkFor(folderID: folder.folderID)
 
 		if isAccessible {
-			ContentUnavailableView(
+			CompatContentUnavailableView(
 				"External folder",
 				systemImage: "app.badge.checkmark",
 				description: Text("The folder is accessible.")
 			)
 		}
 		else {
-			ContentUnavailableView(
+			CompatContentUnavailableView(
 				label: {
 					Label("Inaccessible folder", systemImage: "xmark.app")
 				},
@@ -601,7 +597,7 @@ struct ExternalFolderInaccessibleView: View {
 						do {
 							try? self.folder.setPaused(true)
 							try BookmarkManager.shared.saveBookmark(folderID: self.folder.folderID, url: url)
-							try folder.setPath(url.path(percentEncoded: false))
+							try folder.setPath(url.compatPath(percentEncoded: false))
 							try? self.folder.setPaused(false)
 						}
 						catch {
@@ -649,7 +645,7 @@ struct ExternalFolderInaccessibleView: View {
 
 struct FolderView: View {
 	var folder: SushitrainFolder
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 
 	private enum FolderViewTab: String, CaseIterable, Identifiable {
@@ -726,7 +722,7 @@ struct FolderView: View {
 					}
 				}
 			) { withDevice in
-				NavigationStack {
+				CompatNavigationStack {
 					ShareFolderWithDeviceDetailsView(
 						folder: self.folder,
 						deviceID: withDevice.deviceID()
@@ -753,7 +749,6 @@ struct FolderView: View {
 		.listRowBackground(Color.clear)
 		.background(Color.clear)
 		.labelsHidden()
-		.scrollContentBackground(.hidden)
 		.listRowInsets(
 			EdgeInsets(
 				top: 0,
@@ -815,7 +810,7 @@ struct FolderView: View {
 		Section {
 			Text("Folder ID").badge(Text(folder.folderID))
 
-			LabeledContent {
+			CompatLabeledContent {
 				TextField(
 					"",
 					text: Binding(get: { folder.label() }, set: { lbl in try? folder.setLabel(lbl) }),
@@ -851,7 +846,7 @@ struct FolderView: View {
 }
 
 struct ShareWithDeviceToggleView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let peer: SushitrainPeer
 	let folder: SushitrainFolder
 	let showFolderName: Bool
@@ -924,7 +919,7 @@ struct ShareWithDeviceToggleView: View {
 }
 
 private struct FolderThumbnailSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let folder: SushitrainFolder
 
 	@State private var showGenerateThumbnails = false
@@ -1004,7 +999,7 @@ private struct FolderThumbnailSettingsView: View {
 				.pickerStyle(.menu)
 
 				if case ThumbnailGeneration.inside(_) = settings {
-					LabeledContent {
+					CompatLabeledContent {
 						TextField("", text: insidePathBinding, prompt: Text(ThumbnailGeneration.defaultInsideFolderThumbnailPath))
 							.multilineTextAlignment(.trailing)
 					} label: {
@@ -1140,7 +1135,7 @@ private struct FolderThumbnailSettingsView: View {
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 		#endif
-		.onChange(of: settings, initial: false) { _, nv in
+		.onChange(of: settings) { nv in
 			FolderSettingsManager.shared.mutateSettingsFor(folderID: folder.folderID) { fs in
 				fs.thumbnailGeneration = nv
 			}
@@ -1154,7 +1149,7 @@ private struct FolderThumbnailSettingsView: View {
 			}.value
 		}
 		.sheet(isPresented: $showGenerateThumbnails) {
-			NavigationStack {
+			CompatNavigationStack {
 				FolderGenerateThumbnailsView(isShown: $showGenerateThumbnails, folder: self.folder)
 					.navigationTitle("Generate thumbnails")
 					#if os(iOS)
@@ -1198,7 +1193,7 @@ private struct FolderThumbnailSettingsView: View {
 }
 
 private struct FolderGenerateThumbnailsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Binding var isShown: Bool
 	let folder: SushitrainFolder
 	@State private var error: String? = nil
@@ -1306,7 +1301,7 @@ private struct FolderGenerateThumbnailsView: View {
 			folder: self.folder, prefix: prefix, userSettings: appState.userSettings, generation: tg,
 			callback: { thumb in
 				if (-lastThumbnailTime.timeIntervalSinceNow) > Self.thumbnailInterval {
-					lastThumbnailTime = Date.now
+					lastThumbnailTime = Date()
 					self.lastThumbnail = thumb
 				}
 				self.processedFiles += 1
@@ -1380,7 +1375,7 @@ private struct FolderVersioningSettingsView: View {
 				Section {
 					Stepper("Keep \(keep) versions", value: $keep, in: 1...999)
 
-					LabeledContent {
+					CompatLabeledContent {
 						TextField("", value: $cleanoutDays, format: .number)
 							.multilineTextAlignment(.trailing)
 					} label: {
@@ -1392,7 +1387,7 @@ private struct FolderVersioningSettingsView: View {
 			}
 			else if versioningType == .trashcan {
 				Section {
-					LabeledContent {
+					CompatLabeledContent {
 						TextField("", value: $cleanoutDays, format: .number)
 							.multilineTextAlignment(.trailing)
 					} label: {
@@ -1404,7 +1399,7 @@ private struct FolderVersioningSettingsView: View {
 			}
 			else if versioningType == .staggered {
 				Section {
-					LabeledContent {
+					CompatLabeledContent {
 						TextField("", value: $maxAgeDays, format: .number)
 							.multilineTextAlignment(.trailing)
 					} label: {
@@ -1415,7 +1410,7 @@ private struct FolderVersioningSettingsView: View {
 
 			if versioningType != .disabled {
 				Section {
-					LabeledContent {
+					CompatLabeledContent {
 						TextField("", value: $cleanupIntervalMinutes, format: .number)
 							.multilineTextAlignment(.trailing)
 					} label: {
@@ -1434,11 +1429,11 @@ private struct FolderVersioningSettingsView: View {
 		.onAppear {
 			load()
 		}
-		.onChange(of: versioningType) { _, _ in saveIfLoaded() }
-		.onChange(of: keep) { _, _ in saveIfLoaded() }
-		.onChange(of: cleanoutDays) { _, _ in saveIfLoaded() }
-		.onChange(of: maxAgeDays) { _, _ in saveIfLoaded() }
-		.onChange(of: cleanupIntervalMinutes) { _, _ in saveIfLoaded() }
+		.onChange(of: versioningType) { _ in saveIfLoaded() }
+		.onChange(of: keep) { _ in saveIfLoaded() }
+		.onChange(of: cleanoutDays) { _ in saveIfLoaded() }
+		.onChange(of: maxAgeDays) { _ in saveIfLoaded() }
+		.onChange(of: cleanupIntervalMinutes) { _ in saveIfLoaded() }
 		.errorAlert($error)
 	}
 
@@ -1477,7 +1472,7 @@ private struct FolderVersioningSettingsView: View {
 }
 
 private struct AdvancedFolderSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let folder: SushitrainFolder
 
 	@State private var showError: ErrorMessage? = nil
@@ -1511,7 +1506,7 @@ private struct AdvancedFolderSettingsView: View {
 						showIgnores = true
 					}
 					.sheet(isPresented: $showIgnores) {
-						NavigationStack {
+						CompatNavigationStack {
 							FolderIgnoreSettingsView(folder: folder)
 						}
 					}
@@ -1524,7 +1519,7 @@ private struct AdvancedFolderSettingsView: View {
 					showThumbnailsSettingsSheet = true
 				}
 				.sheet(isPresented: $showThumbnailsSettingsSheet) {
-					NavigationStack {
+					CompatNavigationStack {
 						FolderThumbnailSettingsView(folder: folder)
 							.toolbar {
 								SheetButton(role: .done) {
@@ -1543,7 +1538,7 @@ private struct AdvancedFolderSettingsView: View {
 					showVersioningSettingsSheet = true
 				}
 				.sheet(isPresented: $showVersioningSettingsSheet) {
-					NavigationStack {
+					CompatNavigationStack {
 						FolderVersioningSettingsView(folder: folder)
 							.toolbar {
 								SheetButton(role: .done) {
@@ -1561,7 +1556,7 @@ private struct AdvancedFolderSettingsView: View {
 					showExternalSharingSettingsSheet = true
 				}
 				.sheet(isPresented: $showExternalSharingSettingsSheet) {
-					NavigationStack {
+					CompatNavigationStack {
 						ExternalSharingSettingsView(folder: self.folder)
 							.toolbar {
 								SheetButton(role: .done) {
@@ -1604,7 +1599,7 @@ private struct AdvancedFolderSettingsView: View {
 
 	@ViewBuilder private func folderGroupSection() -> some View {
 		Section {
-			LabeledContent {
+			CompatLabeledContent {
 				TextField(
 					"",
 					text: Binding(get: { folder.group() }, set: { lbl in try? folder.setGroup(lbl) }),
@@ -1651,7 +1646,7 @@ private struct AdvancedFolderSettingsView: View {
 	@ViewBuilder private func watchSection() -> some View {
 		if !folder.isReceiveEncryptedFolder {
 			Section {
-				LabeledContent {
+				CompatLabeledContent {
 					TextField(
 						"",
 						text: Binding(
@@ -1684,7 +1679,7 @@ private struct AdvancedFolderSettingsView: View {
 					isOn: Binding(get: { folder.isWatcherEnabled() }, set: { try? folder.setWatcherEnabled($0) }))
 
 				if folder.isWatcherEnabled() {
-					LabeledContent {
+					CompatLabeledContent {
 						TextField(
 							"",
 							text: Binding(

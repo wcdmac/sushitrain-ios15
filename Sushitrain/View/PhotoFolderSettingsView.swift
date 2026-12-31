@@ -17,7 +17,7 @@ struct PhotoFolderSettingsView: View {
 			.task {
 				await self.update()
 			}
-			.onChange(of: config) { _, _ in
+			.onChange(of: config) { _ in
 				Task {
 					await self.save()
 				}
@@ -129,7 +129,7 @@ struct PhotoFolderConfigurationView: View {
 			// This sheet must be attached to the 'Add album' button, because when it's attached to the Section it will
 			// be repeated, and chaos ensues (multiple sheets presented at the same time)
 			.sheet(item: $showingSheet) { showingSheet in
-				NavigationStack {
+				CompatNavigationStack {
 					switch showingSheet {
 					case .editing:
 						PhotoFolderAlbumSettingsView(config: $editingAlbumConfig, dirName: $editingDirName)
@@ -228,7 +228,7 @@ private struct PhotoFolderAlbumSettingsView: View {
 	@Binding var config: PhotoFSAlbumConfiguration
 	@Binding var dirName: String
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var authorizationStatus: PHAuthorizationStatus = .notDetermined
 	@State private var albumPickerShown = false
 	@State private var albums: [PHAssetCollection]? = nil
@@ -255,7 +255,7 @@ private struct PhotoFolderAlbumSettingsView: View {
 						}
 					}
 					.pickerStyle(.menu)
-					.onChange(of: config.albumID) { _, newValue in
+					.onChange(of: config.albumID) { newValue in
 						// Set directory name to album name in case no directory name was entered yet
 						if self.dirName.isEmpty {
 							// Find album name
@@ -282,8 +282,8 @@ private struct PhotoFolderAlbumSettingsView: View {
 			}
 
 			Section {
-				LabeledContent {
-					TextField("", text: $dirName, prompt: Text("(Folder root)")).monospaced().multilineTextAlignment(.trailing)
+				CompatLabeledContent {
+					TextField("", text: $dirName, prompt: Text("(Folder root)")).compatMonospaced().multilineTextAlignment(.trailing)
 				} label: {
 					Text("To subdirectory")
 				}
@@ -299,7 +299,7 @@ private struct PhotoFolderAlbumSettingsView: View {
 
 				Text("Example file location in folder: ")
 					+ Text("\(dirName)/\((self.config.folderStructure ?? PhotoBackupFolderStructure.singleFolder).examplePath)")
-					.monospaced()
+					.compatMonospaced()
 			}
 
 			if self.config.folderStructure?.usesTimeZone ?? false {

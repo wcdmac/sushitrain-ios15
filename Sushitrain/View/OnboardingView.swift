@@ -182,14 +182,14 @@ private struct NextButton: View {
 			.padding()
 			.overlay(alignment: .center) {
 				Text(self.label)
-					.bold()
+					.compatBold()
 					.foregroundColor(.white)
 			}
 	}
 }
 
 struct OnboardingView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 	@State private var page = OnboardingPage.start
 	@State private var privacyChoice: PrivacyChoice = .noChoice
@@ -239,7 +239,7 @@ struct OnboardingView: View {
 			case .privacyChoices:
 				PrivacyChoicesView(page: page, choice: $privacyChoice)
 					.transition(.push(from: .trailing))
-					.onChange(of: privacyChoice) { _, _ in
+					.onChange(of: privacyChoice) { _ in
 						// Scroll to the 'next' button when a privacy choice is selected
 						withAnimation {
 							scrollViewProxy.scrollTo("next", anchor: .bottom)

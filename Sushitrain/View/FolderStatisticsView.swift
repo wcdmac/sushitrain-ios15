@@ -143,7 +143,7 @@ struct FolderProgressChartView: View {
 }
 
 struct FolderStatisticsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 
 	@State private var statistics: SushitrainFolderStats? = nil
@@ -275,7 +275,7 @@ struct FolderStatisticsView: View {
 }
 
 private struct NeededFilesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 	var device: SushitrainPeer?
 
@@ -306,10 +306,10 @@ private struct NeededFilesView: View {
 				}
 			}
 			else if let e = error {
-				ContentUnavailableView(e.localizedDescription, systemImage: "exclamationmark.triangle.fill").frame(minHeight: 300)
+				CompatContentUnavailableView(e.localizedDescription, systemImage: "exclamationmark.triangle.fill").frame(minHeight: 300)
 			}
 			else if files.isEmpty {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					device == nil ? "This device has all the files it wants" : "\(device!.displayName) has all the files it wants",
 					systemImage: "checkmark.circle.fill"
 				)

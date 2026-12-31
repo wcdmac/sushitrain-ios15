@@ -43,7 +43,7 @@ extension AppState {
 
 				// Just give it some time
 				Log.info("Waiting for client startup...")
-				try await Task.sleep(for: .milliseconds(100))
+				try await try await compatTaskSleep(milliseconds: 100)
 			}
 		}
 		catch {
@@ -130,7 +130,7 @@ struct GenerateThumbnailsIntent: AppIntent {
 				}
 
 				group.addTask {
-					try await Task.sleep(for: .seconds(self.time))
+					try await try await compatTaskSleep(seconds: self.time)
 				}
 
 				defer { group.cancelAll() }
@@ -163,7 +163,7 @@ struct SynchronizeIntent: AppIntent {
 			try await appState.waitForAppStarted()
 			await appState.awake()
 			do {
-				try await Task.sleep(for: .seconds(self.time))
+				try await try await compatTaskSleep(seconds: self.time)
 			}
 			catch {
 				await appState.sleep()
@@ -546,7 +546,7 @@ struct GetExtraneousFilesIntent: AppIntent {
 		if let folderPath = folderEntity.folder.localNativeURL {
 			return .result(
 				value: files.compactMap { path in
-					let fileURL = folderPath.appending(path: path)
+					let fileURL = folderPath.compatAppending(path: path)
 					return IntentFile(fileURL: fileURL)
 				})
 		}
@@ -571,7 +571,7 @@ struct GetNeededFilesIntent: AppIntent {
 		let folderPath = folderEntity.folder.localNativeURL!
 		return .result(
 			value: files.compactMap { path in
-				let fileURL = folderPath.appending(path: path)
+				let fileURL = folderPath.compatAppending(path: path)
 				return IntentFile(fileURL: fileURL)
 			})
 	}
@@ -595,7 +595,7 @@ struct GetRemoteNeededFilesIntent: AppIntent {
 		let folderPath = folderEntity.folder.localNativeURL!
 		return .result(
 			value: files.compactMap { path in
-				let fileURL = folderPath.appending(path: path)
+				let fileURL = folderPath.compatAppending(path: path)
 				return IntentFile(fileURL: fileURL)
 			})
 	}
@@ -934,7 +934,7 @@ struct DownloadFilesIntent: AppIntent {
 
 		do {
 			// Time until which we can wait for peers to connect
-			let deadline = Date.now.addingTimeInterval(Double(maxWaitingTime))
+			let deadline = Date().addingTimeInterval(Double(maxWaitingTime))
 
 			// Collect all the files
 			var files: [IntentFile] = []
@@ -949,14 +949,14 @@ struct DownloadFilesIntent: AppIntent {
 				else {
 					// Wait for at least one peer to connect
 					var firstTimeWaiting = false
-					while maxWaitingTime <= 0 || deadline > Date.now {
+					while maxWaitingTime <= 0 || deadline > Date() {
 						let peersNeeded = try file.file.peersWithFullCopy().asArray()
 						if peersNeeded.isEmpty {
 							if !firstTimeWaiting {
 								Log.info("Waiting for a peer to connect...")
 								firstTimeWaiting = true
 							}
-							try await Task.sleep(for: .milliseconds(200))
+							try await try await compatTaskSleep(milliseconds: 200)
 						}
 						else {
 							break

@@ -7,7 +7,7 @@ import SwiftUI
 @preconcurrency import SushitrainCore
 
 struct UploadsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var uploads: [UploadingPeer] = []
 
 	private struct UploadingPeer: Identifiable {
@@ -62,7 +62,7 @@ struct UploadsView: View {
 	var body: some View {
 		List {
 			if uploads.isEmpty {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Not uploading", systemImage: "pause.circle",
 					description: Text("Currently no files are being sent to other devices.")
 				).frame(maxWidth: .infinity, alignment: .center)
@@ -76,7 +76,6 @@ struct UploadsView: View {
 								if let progress = file.progress {
 									ProgressView(value: progress.percentage, total: 1.0) {
 										Label("\(folder.folder.displayName): \(file.path)", systemImage: "arrow.up").foregroundStyle(.green)
-											.symbolEffect(.pulse, value: progress.percentage).frame(maxWidth: .infinity, alignment: .leading)
 											.multilineTextAlignment(.leading)
 									}.tint(.green)
 								}

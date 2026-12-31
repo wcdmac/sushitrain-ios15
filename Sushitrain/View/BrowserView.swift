@@ -75,7 +75,7 @@ private struct FolderPopoverView: View {
 	let folder: SushitrainFolder
 
 	var body: some View {
-		NavigationStack {
+		CompatNavigationStack {
 			FolderStatisticsView(folder: folder).frame(minWidth: 320, minHeight: 420, maxHeight: 400)
 		}
 	}
@@ -119,7 +119,7 @@ struct BrowserView: View {
 		}
 	}
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.showToast) private var showToast
 
 	var folder: SushitrainFolder
@@ -135,6 +135,7 @@ struct BrowserView: View {
 	@State private var showSearch = false
 	@State private var showAddFilePicker = false
 	@State private var showPhotoPicker = false
+	@available(iOS 16, macOS 13, *)
 	@State private var selectedMedia: [PhotosPickerItem] = []
 	@State private var isImportingMedia = false
 	@State private var webViewAvailable = false
@@ -195,7 +196,7 @@ struct BrowserView: View {
 		return prefix
 	}
 
-	var body: some View {
+	@ViewBuilder private var contentBody: some View {
 		BrowserItemsView(
 			folder: folder,
 			prefix: prefix,
@@ -223,7 +224,7 @@ struct BrowserView: View {
 
 		#if os(iOS)
 			.sheet(isPresented: $showSearch) {
-				NavigationStack {
+				CompatNavigationStack {
 					SearchView(prefix: self.prefix, folder: self.folder)
 					.navigationTitle("Search in this folder")
 					.navigationBarTitleDisplayMode(.inline)
@@ -245,7 +246,7 @@ struct BrowserView: View {
 		}
 		#if os(iOS)
 			.sheet(isPresented: $showFolderStatistics) {
-				NavigationStack {
+				CompatNavigationStack {
 					FolderStatisticsView(folder: folder)
 					.toolbar {
 						SheetButton(role: .done) {
@@ -256,7 +257,7 @@ struct BrowserView: View {
 			}
 		#endif
 		.sheet(isPresented: $showSettings) {
-			NavigationStack {
+			CompatNavigationStack {
 				FolderView(folder: self.folder)
 					#if os(macOS)
 						.presentationSizing(.fitted.sticky(horizontal: false, vertical: true))
@@ -271,7 +272,7 @@ struct BrowserView: View {
 		}
 		#if os(macOS)
 			.sheet(isPresented: $showIgnores) {
-				NavigationStack {
+				CompatNavigationStack {
 					self.ignoreSheetView()
 				}
 			}
@@ -297,7 +298,7 @@ struct BrowserView: View {
 			self.update()
 		}
 
-		.onChange(of: showSettings) { _, nv in
+		.onChange(of: showSettings) { nv in
 			// Needed to update the screen after removing a folder
 			if !nv {
 				Log.info("Update because of showSettings = \(nv)")
@@ -312,15 +313,6 @@ struct BrowserView: View {
 			allowsMultipleSelection: true,
 			onCompletion: self.addFilesFromImporter
 		)
-		.photosPicker(
-			isPresented: $showPhotoPicker, selection: $selectedMedia,
-			matching: .any(of: [.images, .videos]), preferredItemEncoding: .current
-		)
-		.onChange(of: selectedMedia) { _, items in
-			guard !items.isEmpty else { return }
-			selectedMedia = []
-			importMedia(items)
-		}
 		.overlay {
 			if isImportingMedia {
 				ProgressView("Importing media…")
@@ -386,6 +378,24 @@ struct BrowserView: View {
 				"url": routeURL.absoluteString,
 			]
 			ua.needsSave = true
+		}
+	}
+
+	var body: some View {
+		if #available(iOS 16, macOS 13, *) {
+			contentBody
+				.photosPicker(
+					isPresented: $showPhotoPicker, selection: $selectedMedia,
+					matching: .any(of: [.images, .videos]), preferredItemEncoding: .current
+				)
+				.onChange(of: selectedMedia) { items in
+					guard !items.isEmpty else { return }
+					selectedMedia = []
+					importMedia(items)
+				}
+		}
+		else {
+			contentBody
 		}
 	}
 
@@ -570,6 +580,7 @@ struct BrowserView: View {
 		}
 	}
 
+	@available(iOS 16, macOS 13, *)
 	private func importMedia(_ items: [PhotosPickerItem]) {
 		let folder = self.folder
 		let prefix = self.prefix
@@ -632,10 +643,12 @@ struct BrowserView: View {
 	}
 
 	@ViewBuilder private func addMenuContents() -> some View {
-		Button("Add from photo library...", systemImage: "photo.on.rectangle") {
-			showPhotoPicker = true
-		}.disabled(
-			isImportingMedia || !folderExists || !self.folder.isRegularFolder || self.folder.isReceiveOnlyFolder)
+		if #available(iOS 16, macOS 13, *) {
+			Button("Add from photo library...", systemImage: "photo.on.rectangle") {
+				showPhotoPicker = true
+			}.disabled(
+				isImportingMedia || !folderExists || !self.folder.isRegularFolder || self.folder.isReceiveOnlyFolder)
+		}
 
 		Button("Add files...", systemImage: "plus") {
 			showAddFilePicker = true
@@ -970,6 +983,7 @@ struct BrowserView: View {
 }
 
 /// Stage the picker-owned file before its transfer callback returns, without loading videos into memory.
+@available(iOS 16, macOS 13, *)
 private struct ImportedMedia: Transferable {
 	let url: URL
 	var directory: URL { url.deletingLastPathComponent() }
@@ -1016,7 +1030,7 @@ private struct BrowserItemsView: View {
 	@State private var reloadGeneration = UUID()
 	@State private var loadError: String?
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let folder: SushitrainFolder
 	let prefix: String
 	@Binding var viewStyle: BrowserViewStyle?
@@ -1042,7 +1056,7 @@ private struct BrowserItemsView: View {
 		let canRefresh = folderExists && !request.isPaused
 		ZStack {
 			if request.isPaused {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Folder is paused", systemImage: "pause.fill",
 					description: Text(
 						"Synchronization has been disabled for this folder. Enable it in folder settings to access files."
@@ -1123,7 +1137,7 @@ private struct BrowserItemsView: View {
 		.task(id: request) {
 			await self.reload()
 		}
-		.onChange(of: appState.eventCounter) {
+		.onChange(of: appState.eventCounter) { _ in
 			Task {
 				await self.updateExtraneousFiles()
 			}
@@ -1146,7 +1160,7 @@ private struct BrowserItemsView: View {
 							}) {
 								FolderStatusView(folder: folder).padding(.horizontal, 10).padding(.vertical, 15)
 							}.sheet(isPresented: $showStatistics) {
-								NavigationStack {
+								CompatNavigationStack {
 									FolderStatisticsView(folder: folder)
 										.toolbar {
 											SheetButton(role: .done) {
@@ -1262,7 +1276,7 @@ private struct BrowserItemsView: View {
 			// Load the rest while already showing a part of the results
 		}
 		else if let loadError {
-			ContentUnavailableView {
+			CompatContentUnavailableView {
 				Label("Unable to load files", systemImage: "exclamationmark.triangle")
 			} description: {
 				Text(loadError)
@@ -1273,14 +1287,14 @@ private struct BrowserItemsView: View {
 			}
 		}
 		else if !folderExists {
-			ContentUnavailableView(
+			CompatContentUnavailableView(
 				"Folder removed", systemImage: "trash",
 				description: Text("This folder was removed."))
 		}
 		else if isEmpty {
 			if self.prefix == "" {
 				if self.folder.connectedPeerCount() == 0 {
-					ContentUnavailableView(
+					CompatContentUnavailableView(
 						"Not connected", systemImage: "network.slash",
 						description: Text(
 							"Share this folder with other devices to start synchronizing files."
@@ -1291,7 +1305,7 @@ private struct BrowserItemsView: View {
 				}
 				else {
 					if folder.isReceiveEncryptedFolder {
-						ContentUnavailableView(
+						CompatContentUnavailableView(
 							"The files in this folder cannot be shown",
 							systemImage: "lock.circle.dotted",
 							description: Text(
@@ -1300,7 +1314,7 @@ private struct BrowserItemsView: View {
 						)
 					}
 					else if filterAvailability != .all {
-						ContentUnavailableView(
+						CompatContentUnavailableView(
 							"There are no files in this folder to show",
 							systemImage: "line.3.horizontal.decrease",
 							description: Text(
@@ -1309,7 +1323,7 @@ private struct BrowserItemsView: View {
 						)
 					}
 					else {
-						ContentUnavailableView(
+						CompatContentUnavailableView(
 							"There are currently no files in this folder.",
 							systemImage: "questionmark.folder",
 							description: Text(
@@ -1322,7 +1336,7 @@ private struct BrowserItemsView: View {
 				}
 			}
 			else {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"There are currently no files in this folder.",
 					systemImage: "questionmark.folder")
 			}
@@ -1473,7 +1487,7 @@ extension SushitrainFolder {
 }
 
 struct ItemSelectToggleView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let file: SushitrainEntry
 
 	var body: some View {

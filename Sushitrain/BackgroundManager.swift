@@ -235,12 +235,12 @@ enum ContinuedTaskType {
 
 			Task {
 				self.currentBackgroundTask = continuedTask
-				var run = BackgroundSyncRun(started: Date.now, taskType: .continued)
+				var run = BackgroundSyncRun(started: Date(), taskType: .continued)
 
 				// Perform the requested continued task
 				switch taskType {
 				case .time(seconds: let duration), .timeOrFinished(seconds: let duration):
-					let start = Date.now
+					let start = Date()
 					var stopWhenFinished = false
 					if case .timeOrFinished(_) = taskType {
 						stopWhenFinished = true
@@ -266,7 +266,7 @@ enum ContinuedTaskType {
 							if stopWhenFinished && appState.isFinished {
 								// Wait another second to see if we're still finished
 								continuedTask.updateTitle(continuedTask.title, subtitle: String(localized: "Finishing up..."))
-								try await Task.sleep(for: .seconds(1))
+								try await try await compatTaskSleep(seconds: 1)
 								if appState.isFinished {
 									shouldContinue = false
 									continuedTask.updateTitle(continuedTask.title, subtitle: String(localized: "Finished"))
@@ -275,7 +275,7 @@ enum ContinuedTaskType {
 							}
 
 							// Update the task title and progress
-							let remaining = Int64(duration - Date.now.timeIntervalSince(start))
+							let remaining = Int64(duration - Date().timeIntervalSince(start))
 							if remaining <= 0 {
 								shouldContinue = false
 								continuedTask.updateTitle(continuedTask.title, subtitle: String(localized: "Finished"))
@@ -284,9 +284,9 @@ enum ContinuedTaskType {
 								// Determine subtitle
 								let subtitle = self.localizedStatusText ?? String(localized: "\(remaining)s remaining...")
 								continuedTask.progress.totalUnitCount = Int64(duration)
-								continuedTask.progress.completedUnitCount = Int64(Date.now.timeIntervalSince(start))
+								continuedTask.progress.completedUnitCount = Int64(Date().timeIntervalSince(start))
 								continuedTask.updateTitle(continuedTask.title, subtitle: subtitle)
-								try await Task.sleep(for: .seconds(1))
+								try await try await compatTaskSleep(seconds: 1)
 							}
 						}
 					}
@@ -304,7 +304,7 @@ enum ContinuedTaskType {
 				continuedTask.updateTitle(continuedTask.title, subtitle: String(localized: "Finished"))
 				self.runningContinuedTask = nil
 				self.currentBackgroundTask = nil
-				run.ended = Date.now
+				run.ended = Date()
 				self.lastBackgroundSyncRun = run
 				self.updateBackgroundRunHistory(appending: run)
 				Log.info("Continued processing task done")
@@ -370,7 +370,7 @@ enum ContinuedTaskType {
 				return
 			}
 
-			let start = Date.now
+			let start = Date()
 			self.currentBackgroundTask = task
 			Log.info("Start background task at \(start) \(task.identifier) type=\(taskType)")
 
@@ -398,7 +398,7 @@ enum ContinuedTaskType {
 					}
 
 					// Just give it some time
-					try await Task.sleep(for: .milliseconds(100))
+					try await try await compatTaskSleep(milliseconds: 100)
 				}
 			}
 			catch {
@@ -522,7 +522,7 @@ enum ContinuedTaskType {
 
 			if var run = currentRun, let task = currentBackgroundTask, !isEndingBackgroundTask {
 				self.isEndingBackgroundTask = true
-				run.ended = Date.now
+				run.ended = Date()
 
 				Log.info("Background sync stopped at \(run.ended!.debugDescription)")
 				self.appState.photoBackup.cancel()
@@ -673,7 +673,7 @@ enum ContinuedTaskType {
 			var runs = self.backgroundSyncRuns
 
 			// Remove old runs (older than 24h)
-			let now = Date.now
+			let now = Date()
 			runs.removeAll(where: { r in
 				return now.timeIntervalSince(r.started) > (24 * 60 * 60)
 			})

@@ -87,7 +87,7 @@ class SearchOperation: NSObject, SushitrainSearchResultDelegateProtocol, @unchec
 }
 
 struct SearchView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var searchText = ""
 	@FocusState private var isSearchFieldFocused
 	var prefix: String = ""
@@ -112,7 +112,6 @@ struct SearchView: View {
 	var body: some View {
 		if #available(iOS 18, *) {
 			self.view
-				.searchFocused($isSearchFieldFocused)
 				.onAppear {
 					isSearchFieldFocused = true
 					if searchText.isEmpty {
@@ -141,7 +140,7 @@ struct SearchView: View {
 }
 
 struct SearchResultsView: View, SearchViewDelegate {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@ObservedObject var userSettings: AppUserSettings
 	@Binding var searchText: String
 	@Binding var folderID: String
@@ -217,7 +216,7 @@ struct SearchResultsView: View, SearchViewDelegate {
 			}
 
 			if searchText.isEmpty {
-				ContentUnavailableView(
+				CompatContentUnavailableView(
 					"Search for files", systemImage: "magnifyingglass",
 					description: Text(
 						"Enter a text to search for in the search field above to search."
@@ -228,7 +227,7 @@ struct SearchResultsView: View, SearchViewDelegate {
 					ProgressView()
 				}
 				else {
-					ContentUnavailableView(
+					CompatContentUnavailableView(
 						"No files found", systemImage: "magnifyingglass",
 						description: Text(
 							"Enter a text to search for in the search field above to search."
@@ -236,13 +235,13 @@ struct SearchResultsView: View, SearchViewDelegate {
 				}
 			}
 		}
-		.onChange(of: folderID) {
+		.onChange(of: folderID) { _ in
 			self.search()
 		}
-		.onChange(of: prefix) {
+		.onChange(of: prefix) { _ in
 			self.search()
 		}
-		.onChange(of: searchText) {
+		.onChange(of: searchText) { _ in
 			self.search()
 		}
 		.onDisappear {
@@ -324,7 +323,7 @@ struct SearchResultsView: View, SearchViewDelegate {
 }
 
 private struct SearchResultItemView: View {
-	@Environment(AppState.self) var appState
+	@EnvironmentObject var appState: AppState
 	let folder: SushitrainFolder
 	let item: SushitrainEntry
 	let siblings: [SushitrainEntry]

@@ -23,23 +23,23 @@ import SwiftUI
 
 	#if os(macOS)
 		func scheduleDatabaseMaintenance() {
-			let lastMaintenance = self.appState.client.lastMaintenanceTime()?.date() ?? Date.now
+			let lastMaintenance = self.appState.client.lastMaintenanceTime()?.date() ?? Date()
 			var nextMaintenance = lastMaintenance.addingTimeInterval(
 				TimeInterval(Self.maintenanceInterval / Duration.seconds(1)))
 
 			let margin = TimeInterval(10.0)
-			if nextMaintenance.timeIntervalSince(Date.now) < margin {
-				nextMaintenance = Date.now.addingTimeInterval(margin)
+			if nextMaintenance.timeIntervalSince(Date()) < margin {
+				nextMaintenance = Date().addingTimeInterval(margin)
 			}
 
 			Log.info(
-				"Scheduling next database maintenance for \(nextMaintenance) (last=\(lastMaintenance)) time since last=\(Date.now.timeIntervalSince(lastMaintenance)) time to next=\(nextMaintenance.timeIntervalSince(Date.now))"
+				"Scheduling next database maintenance for \(nextMaintenance) (last=\(lastMaintenance)) time since last=\(Date().timeIntervalSince(lastMaintenance)) time to next=\(nextMaintenance.timeIntervalSince(Date()))"
 			)
 
 			let activity = NSBackgroundActivityScheduler(identifier: Self.maintenanceActivityIdentifier)
 			activity.repeats = false
 			activity.qualityOfService = .background
-			activity.interval = nextMaintenance.timeIntervalSince(Date.now)
+			activity.interval = nextMaintenance.timeIntervalSince(Date())
 			activity.tolerance = activity.interval / 2.0
 			activity.schedule { completion in
 				Log.info("Start background database maintenance")
@@ -59,7 +59,7 @@ import SwiftUI
 
 	func performDatabaseMaintenance() async throws {
 		Log.info("Performing database maintenance")
-		let start = Date.now
+		let start = Date()
 
 		let client = self.appState.client
 		#if os(macOS)
@@ -72,7 +72,7 @@ import SwiftUI
 			(Task.detached {
 				try client.performMaintenanceBlocking()
 			}.value)
-		Log.info("Database maintenance finished in \(Date.now.timeIntervalSince(start))s")
+		Log.info("Database maintenance finished in \(Date().timeIntervalSince(start))s")
 	}
 
 	// Returns whether database maintenance is required according to the default schedule (when warning is set to true,
@@ -88,7 +88,7 @@ import SwiftUI
 		}
 
 		if let last = last {
-			return Date.now.timeIntervalSince(last) > (interval / Duration.seconds(1))
+			return Date().timeIntervalSince(last) > (interval / Duration.seconds(1))
 		}
 		return false
 	}

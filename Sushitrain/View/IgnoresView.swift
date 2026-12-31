@@ -22,7 +22,7 @@ private struct AboutIgnoresSection: View {
 struct IgnoresView: View {
 	var folder: SushitrainFolder
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 
 	@State var ignoreLines: [String] = []
@@ -228,7 +228,7 @@ struct IgnoresView: View {
 struct SelectiveIgnoresView: View {
 	var folder: SushitrainFolder
 
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@Environment(\.dismiss) private var dismiss
 
 	@State var ignorePatterns: [String] = []
@@ -429,7 +429,7 @@ struct SelectiveIgnoresView: View {
 
 // Recheck on folder events and retry so restored volume/bookmark access recovers the editor.
 struct FolderIgnoreSettingsView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	var folder: SushitrainFolder
 	@State private var isSelective: Bool?
 	@State private var loadError: String?

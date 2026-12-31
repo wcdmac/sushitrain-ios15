@@ -6,10 +6,10 @@
 import SwiftUI
 import SushitrainCore
 
-@Observable class AddFolder: Identifiable {
-	var folderID: String
-	var displayName: String
-	var sharedWithDevices: [String]
+class AddFolder: Identifiable, ObservableObject {
+	@Published var folderID: String
+	@Published var displayName: String
+	@Published var sharedWithDevices: [String]
 
 	init(pendingFolder: SushitrainPendingFolder? = nil) {
 		self.folderID = pendingFolder?.folderID ?? ""
@@ -36,11 +36,11 @@ struct AddFolderView: View {
 		case sharing = "sharing"
 	}
 
-	@Bindable var adding: AddFolder
+	@ObservedObject var adding: AddFolder
 	@Binding var shown: Bool
 	var folderIDReadOnly: Bool = false
 
-	@Environment(AppState.self) var appState
+	@EnvironmentObject var appState: AppState
 
 	@State private var selectedTab = AddFolderViewTab.general
 	@State private var folderPath: URL? = nil
@@ -193,7 +193,6 @@ struct AddFolderView: View {
 		.listRowBackground(Color.clear)
 		.background(Color.clear)
 		.labelsHidden()
-		.scrollContentBackground(.hidden)
 		.listRowInsets(
 			EdgeInsets(
 				top: 0,
@@ -209,7 +208,7 @@ struct AddFolderView: View {
 
 	@ViewBuilder private func folderIDSection() -> some View {
 		Section {
-			LabeledContent("Folder ID") {
+			CompatLabeledContent("Folder ID") {
 				TextField("", text: $adding.folderID, prompt: Text("XXXX-XXXX"))
 					.multilineTextAlignment(.trailing)
 					.focused($idFieldFocus)
@@ -221,7 +220,7 @@ struct AddFolderView: View {
 					#endif
 			}
 
-			LabeledContent("Display name") {
+			CompatLabeledContent("Display name") {
 				TextField("", text: $adding.displayName, prompt: Text(adding.folderID))
 					.multilineTextAlignment(.trailing)
 			}
@@ -260,7 +259,7 @@ struct AddFolderView: View {
 						"Existing folder: '\(u.lastPathComponent)'",
 						systemImage: "checkmark.circle.fill"
 					).contextMenu {
-						Text(u.path(percentEncoded: false))
+						Text(u.compatPath(percentEncoded: false))
 					}
 				}
 				else {
@@ -349,7 +348,7 @@ struct AddFolderView: View {
 				try appState.client.addFolder(
 					self.adding.folderID,
 					label: self.adding.displayName,
-					folderPath: self.folderPath?.path(percentEncoded: false) ?? "",
+					folderPath: self.folderPath?.compatPath(percentEncoded: false) ?? "",
 					createAsOnDemand: self.isSelective && !isReceiveEncryptedFolder,
 					createAsReceiveEncrypted: isReceiveEncryptedFolder
 				)
@@ -382,7 +381,7 @@ struct AddFolderView: View {
 }
 
 private struct ShareWithDevicesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let folderID: String
 	@Binding var sharedWith: [String]
 

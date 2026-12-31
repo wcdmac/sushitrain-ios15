@@ -126,12 +126,12 @@ private enum ImportDestinationHistory {
 }
 
 /// Owns sandbox access while the destination sheet is open, including during startup.
-@Observable @MainActor final class IncomingFiles {
-	private(set) var urls: [URL] = []
-	@ObservationIgnored private var scopedURLs: Set<URL> = []
-	private(set) var sourceApplications: [URL: String] = [:]
-	var isSaving = false
-	var error: String?
+@MainActor final class IncomingFiles: ObservableObject {
+	@Published private(set) var urls: [URL] = []
+	private var scopedURLs: Set<URL> = []
+	@Published private(set) var sourceApplications: [URL: String] = [:]
+	@Published var isSaving = false
+	@Published var error: String?
 
 	init() {
 		ShareStaging.removeAbandoned(excluding: [])
@@ -160,7 +160,7 @@ private enum ImportDestinationHistory {
 }
 
 struct IncomingFilesModifier: ViewModifier {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	@State private var incoming = IncomingFiles()
 
 	func body(content: Content) -> some View {
@@ -185,7 +185,7 @@ struct IncomingFilesModifier: ViewModifier {
 #if os(macOS)
 	/// One import window receives all files, even with no browser window open.
 	struct IncomingFilesWindow: View {
-		@Environment(AppState.self) private var appState
+		@EnvironmentObject private var appState: AppState
 		@Environment(\.dismissWindow) private var dismissWindow
 		let incoming: IncomingFiles
 
@@ -199,10 +199,10 @@ struct IncomingFilesModifier: ViewModifier {
 				}
 			}
 			.windowDismissBehavior(incoming.isSaving ? .disabled : .enabled)
-			.onChange(of: incoming.urls.isEmpty) { _, empty in
+			.onChange(of: incoming.urls.isEmpty) { empty in
 				if empty && incoming.error == nil { dismissWindow(id: "import") }
 			}
-			.onChange(of: incoming.error) { _, error in
+			.onChange(of: incoming.error) { error in
 				if error == nil && incoming.urls.isEmpty { dismissWindow(id: "import") }
 			}
 			.onDisappear {
@@ -216,7 +216,7 @@ struct IncomingFilesModifier: ViewModifier {
 #endif
 
 private struct IncomingFilesView: View {
-	@Environment(AppState.self) private var appState
+	@EnvironmentObject private var appState: AppState
 	let incoming: IncomingFiles
 	@State private var folders: [SushitrainFolder] = []
 	@State private var folderID = ""
@@ -229,7 +229,7 @@ private struct IncomingFilesView: View {
 	private var folder: SushitrainFolder? { folders.first { $0.folderID == folderID } }
 
 	var body: some View {
-		NavigationStack {
+		CompatNavigationStack {
 			Form {
 				Section {
 					ForEach(incoming.urls, id: \.self) { url in
@@ -257,7 +257,7 @@ private struct IncomingFilesView: View {
 						}
 					}
 					if folder != nil {
-						LabeledContent("Subdirectory", value: prefix.isEmpty ? "/" : prefix)
+						CompatLabeledContent("Subdirectory", value: prefix.isEmpty ? "/" : prefix)
 						if !prefix.isEmpty {
 							Button("Enclosing directory", systemImage: "arrow.up") {
 								userSelectedDestination = true

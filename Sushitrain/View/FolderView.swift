@@ -301,7 +301,7 @@ struct FolderSyncTypePicker: View {
 				.disabled(folder.isSendOnlyFolder || folder.isReceiveEncryptedFolder)
 
 			if isSelective == nil {
-				Text("(Unknown)").tag(nil as Bool?).disabled(true).selectionDisabled()
+				Text("(Unknown)").tag(nil as Bool?).disabled(true)
 			}
 		}
 		.pickerStyle(.menu)
@@ -886,12 +886,12 @@ struct ShareWithDeviceToggleView: View {
 
 			if showFolderName {
 				Toggle(folder.displayName, systemImage: "folder.fill", isOn: isSharedBinding)
-					.bold(isPending)
+					.compatBold(isPending)
 					.disabled(self.isShared == nil)
 			}
 			else {
 				Toggle(peer.displayName, systemImage: peer.systemImage, isOn: isSharedBinding)
-					.bold(isPending)
+					.compatBold(isPending)
 					.disabled(self.isShared == nil)
 			}
 

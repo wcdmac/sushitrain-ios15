@@ -106,7 +106,7 @@ struct SearchView: View {
 		#if os(iOS)
 			.textInputAutocapitalization(.never)
 		#endif
-		.autocorrectionDisabled()
+		.disableAutocorrection(true)
 	}
 
 	var body: some View {

@@ -232,7 +232,7 @@ struct PhotoBackupSettingsView: View {
 						.multilineTextAlignment(.trailing)
 						#if os(iOS)
 							.keyboardType(.asciiCapable)
-							.autocorrectionDisabled()
+							.disableAutocorrection(true)
 							.autocapitalization(.none)
 						#endif
 						.onChange(of: photoBackup.subDirectoryPath) { _ in photoBackup.resetLastSuccessfulChangeToken() }

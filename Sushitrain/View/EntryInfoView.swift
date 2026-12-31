@@ -807,8 +807,7 @@ private struct DownloadProgressView: View {
 				ProgressView(value: progress.percentage, total: 1.0) {
 					VStack {
 						HStack {
-							Label("Downloading file...", systemImage: "arrow.clockwise").foregroundStyle(.green).symbolEffect(
-								.pulse, value: date)
+							Label("Downloading file...", systemImage: "arrow.clockwise").foregroundStyle(.green)
 							Spacer()
 						}
 

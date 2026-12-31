@@ -60,7 +60,7 @@ struct FileViewerView: View {
 							}
 						}
 					)
-					.scrollTargetBehavior(.viewAligned)
+					
 					.scrollPosition(id: $file, anchor: .center)
 				}
 				// Keep audio controls above the home indicator. Other previews extend
@@ -165,7 +165,7 @@ struct FileViewerView: View {
 					BufferingButton(playback: playback).buttonStyle(.borderless)
 				}
 			#else
-				ToolbarItem(placement: .topBarTrailing) { BufferingButton(playback: playback) }
+				ToolbarItem(placement: .navigationBarTrailing) { BufferingButton(playback: playback) }
 			#endif
 		}
 	}

@@ -1050,7 +1050,7 @@ private struct BandwidthSettingsView: View {
 								try? appState.client.setName(nn)
 							})
 					)
-					.autocorrectionDisabled()
+					.disableAutocorrection(true)
 					.textInputAutocapitalization(.never)
 					.keyboardType(.asciiCapable)
 				}

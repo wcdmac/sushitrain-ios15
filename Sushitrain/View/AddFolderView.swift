@@ -215,7 +215,7 @@ struct AddFolderView: View {
 					.disabled(self.folderIDReadOnly)
 					#if os(iOS)
 						.textInputAutocapitalization(.never)
-						.autocorrectionDisabled()
+						.disableAutocorrection(true)
 						.keyboardType(.asciiCapable)
 					#endif
 			}
@@ -409,7 +409,7 @@ private struct ShareWithDevicesView: View {
 					peer.displayName, systemImage: peer.systemImage,
 					isOn: shared
 				)
-				.bold(isOffered)
+				.compatBold(isOffered)
 				.foregroundStyle(isOffered ? .blue : .primary)
 				.disabled(peer.isUntrusted())
 			}

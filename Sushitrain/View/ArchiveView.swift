@@ -66,11 +66,11 @@ struct ArchiveView: View {
 			Table(files, selection: $selectedFiles, columnCustomization: $columnCustomization) {
 				TableColumn("File") { file in
 					if archive.isDirectory(file.name) {
-						let fileName = String(file.name.trimmingPrefix(self.prefix).trimmingPrefix("/"))
+						let fileName = String(file.name.compatTrimmingPrefix(self.prefix).compatTrimmingPrefix("/"))
 						Label(fileName.withoutEndingSlash, systemImage: "folder")
 					}
 					else {
-						let fileName = String(file.name.trimmingPrefix(self.prefix).trimmingPrefix("/"))
+						let fileName = String(file.name.compatTrimmingPrefix(self.prefix).compatTrimmingPrefix("/"))
 						Label(fileName, systemImage: "doc.fill")
 					}
 				}
@@ -131,7 +131,7 @@ struct ArchiveView: View {
 	#if os(iOS)
 		@ViewBuilder private func listBody() -> some View {
 			List(files, id: \.self) { file in
-				let fileName = String(file.name.trimmingPrefix(self.prefix))
+				let fileName = String(file.name.compatTrimmingPrefix(self.prefix))
 				if archive.isDirectory(file.name) {
 					NavigationLink(destination: ArchiveView(archive: self.archive, prefix: file.name)) {
 						Label(fileName.withoutEndingSlash, systemImage: "folder.fill")

@@ -709,12 +709,12 @@ private struct StartOrSearchView: View {
 			#if os(iOS)
 				.textInputAutocapitalization(.never)
 			#endif
-			.autocorrectionDisabled()
+			.disableAutocorrection(true)
 	}
 
 	var body: some View {
 		if #available(iOS 18, *) {
-			self.view().searchFocused($isSearchFieldFocused)
+			self.view()
 		}
 		else {
 			self.view()

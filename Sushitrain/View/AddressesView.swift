@@ -185,7 +185,7 @@ private struct AddressView: View {
 							}), prompt: Text("0.0.0.0")
 					).multilineTextAlignment(.trailing)
 						#if os(iOS)
-							.keyboardType(.asciiCapable).autocorrectionDisabled().autocapitalization(.none)
+							.keyboardType(.asciiCapable).disableAutocorrection(true).autocapitalization(.none)
 						#endif
 				} label: {
 					Text("IP address or host name")
@@ -211,7 +211,7 @@ private struct AddressView: View {
 							}), prompt: Text("22000")
 					).multilineTextAlignment(.trailing)
 						#if os(iOS)
-							.keyboardType(.numberPad).autocorrectionDisabled().autocapitalization(.none)
+							.keyboardType(.numberPad).disableAutocorrection(true).autocapitalization(.none)
 						#endif
 				} label: {
 					Text("Port")
@@ -244,7 +244,7 @@ private struct AddressView: View {
 								}), prompt: Text("")
 						).multilineTextAlignment(.trailing).compatMonospaced()
 							#if os(iOS)
-								.keyboardType(.asciiCapable).autocorrectionDisabled().autocapitalization(.none)
+								.keyboardType(.asciiCapable).disableAutocorrection(true).autocapitalization(.none)
 							#endif
 					} label: {
 						Text("Relay ID")
@@ -271,7 +271,7 @@ private struct AddressView: View {
 								}), prompt: Text("")
 						).multilineTextAlignment(.trailing).compatMonospaced()
 							#if os(iOS)
-								.keyboardType(.asciiCapable).autocorrectionDisabled().autocapitalization(.none)
+								.keyboardType(.asciiCapable).disableAutocorrection(true).autocapitalization(.none)
 							#endif
 					} label: {
 						Text("Access token")
@@ -296,7 +296,7 @@ private struct AddressView: View {
 							})
 					).frame(maxWidth: .infinity).compatMonospaced().multilineTextAlignment(.leading)
 						#if os(iOS)
-							.autocorrectionDisabled().autocapitalization(.none)
+							.disableAutocorrection(true).autocapitalization(.none)
 						#endif
 				}
 			}
@@ -522,7 +522,7 @@ struct AddressesView: View {
 		#endif
 		.toolbar {
 			#if os(iOS)
-				ToolbarItem(placement: .topBarLeading) {
+				ToolbarItem(placement: .navigationBarLeading) {
 					if !addresses.isEmpty {
 						EditButton()
 					}

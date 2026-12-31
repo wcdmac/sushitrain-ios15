@@ -62,7 +62,7 @@ struct IgnoresView: View {
 									}
 								}), prompt: Text("Pattern...")
 						)
-						.autocorrectionDisabled()
+						.disableAutocorrection(true)
 						#if os(iOS)
 							.textInputAutocapitalization(.never)
 							.keyboardType(.asciiCapable)
@@ -267,7 +267,7 @@ struct SelectiveIgnoresView: View {
 									}
 								}), prompt: Text("Pattern...")
 						)
-						.autocorrectionDisabled()
+						.disableAutocorrection(true)
 						#if os(iOS)
 							.textInputAutocapitalization(.never)
 							.keyboardType(.asciiCapable)

@@ -139,7 +139,7 @@ struct EntryDownloaderView: View {
 				})
 		)
 		.navigationTitle(file.fileName())
-		.presentationDetents([.medium])
+		
 		.task {
 			do {
 				self.streamingAssertion = self.appState.streamingManager.startStreaming()
